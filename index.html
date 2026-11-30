@@ -155,6 +155,11 @@ button{cursor:pointer}
 <style id="game-layout-fix">
 #game-screen{position:absolute;inset:0;display:block}
 #game-screen .game-demo{position:absolute;inset:0;left:0;top:0;width:100%;height:100%;transform:none;margin:0}
+/* 遊戲背景：bg.png（大樹已含在圖裡，舊的太陽／山丘／樹圖／籃子隱藏） */
+#game-screen .game-demo{background:#7fdbe8 url("bg.png") center/cover no-repeat}
+section#game-screen:before{display:none}
+#game-screen .game-demo:before{display:none}
+#game-screen .orchard-scene{display:none}
 #game-screen #gamePoseStage,#game-screen #gameTargets{position:absolute;inset:0;width:100%;height:100%}
 </style>
 <style id="dual-window-style">
