@@ -2037,6 +2037,8 @@ body{touch-action:manipulation}
       document.getElementById("gameFeedback").textContent = `摘到了！接著摘第 ${rehabGame.expectedIndex + 1} 顆`;
       return;
     }
+    // 最後一顆摘完後立刻離開「player」階段，否則等待下一關的 1.3 秒裡姿勢迴圈會把提示蓋成「請依序伸手摘第 N+1 顆」
+    rehabGame.phase = "between";
     if (rehabGame.extra) {
       rehabGame.extra = false; rehabGame.extraDone = (rehabGame.extraDone || 0) + 1;
       const more = rehabGame.extraQueue.length;
