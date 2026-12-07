@@ -605,6 +605,27 @@ section#game-screen:before{display:none}
 .lk-btn:disabled{opacity:.5;cursor:default}
 .lk-btn:focus-visible{outline:3px solid #081459;outline-offset:3px;border-radius:20px}
 </style>
+<style id="gesture-cursor">
+/* 患者端手勢游標：非患側手食指指尖 = 光點，食指姿勢停在按鈕上約 1 秒就按下 */
+#gCursor{position:fixed;left:0;top:0;z-index:2147482000;width:0;height:0;pointer-events:none;display:none}
+#gCursor.on{display:block}
+#gCursor .gc-dot{position:absolute;left:-13px;top:-13px;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff 0 35%,#9fd0ff 70%);border:3px solid #3380eb;box-shadow:0 0 0 6px rgba(51,128,235,.22),0 4px 14px rgba(0,40,120,.35);opacity:.72;transition:transform .12s,opacity .12s}
+#gCursor.point .gc-dot{opacity:1;transform:scale(1.15);background:radial-gradient(circle at 40% 35%,#fff 0 30%,#5da8ff 75%)}
+#gCursor .gc-ring{position:absolute;left:-34px;top:-34px;width:68px;height:68px;border-radius:50%;opacity:0;transition:opacity .12s;background:conic-gradient(#2f8f4e calc(var(--p,0)*1%),rgba(255,255,255,.55) 0);-webkit-mask:radial-gradient(circle,transparent 0 25px,#000 26px 33px,transparent 34px);mask:radial-gradient(circle,transparent 0 25px,#000 26px 33px,transparent 34px)}
+#gCursor.point .gc-ring{opacity:1}
+.g-hover{outline:4px solid rgba(51,128,235,.95)!important;outline-offset:4px!important;box-shadow:0 0 0 10px rgba(51,128,235,.2)!important}
+#gestureToggle{position:absolute;right:24px;bottom:24px;z-index:126;display:none;width:56px;height:56px;border:3px solid #fff;border-radius:50%;background:#ffffffd9;font-size:28px;line-height:1;cursor:pointer;box-shadow:0 6px 18px #0003;padding:0}
+body.dual-patient #gestureToggle{display:block}
+#gestureToggle[data-state="off"]{filter:grayscale(1);opacity:.6}
+#gestureToggle[data-state="loading"]{opacity:.8}
+#gestureToggle[data-state="error"]{background:#ffe2de}
+#gestureToggle:after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;border:2px solid #fff;background:#9aa7b8}
+#gestureToggle[data-state="on"]:after{background:#2f8f4e}
+#gestureToggle[data-state="hand"]:after{background:#3380eb}
+#gestureToggle[data-state="error"]:after{background:#c0392b}
+#gestureNote{position:absolute;right:92px;bottom:34px;z-index:126;display:none;padding:8px 14px;border-radius:12px;background:#fffffff0;color:#2a3d63;font-size:15px;font-weight:600;box-shadow:0 4px 14px #0002;pointer-events:none}
+#gestureNote.show{display:block}
+</style>
 <style id="mobile-landscape">
 /* 手機：橫放時整個舞台縮放填滿；直放時請使用者把手機橫過來 */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
@@ -626,6 +647,8 @@ body{touch-action:manipulation}
 </head>
 <body>
 <div id="safeProbe" aria-hidden="true"></div>
+<button id="gestureToggle" type="button" data-state="off" data-no-gesture aria-label="手勢操控" title="手勢操控：用非患側手比食指移到按鈕上停留約 1 秒">✋</button><div id="gestureNote" role="status"></div>
+<div id="gCursor" aria-hidden="true"><i class="gc-ring"></i><i class="gc-dot"></i></div>
 <div id="rotateHint" role="alert"><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="30" y="8" width="36" height="80" rx="8" fill="none" stroke="#fff" stroke-width="5"/><circle cx="48" cy="78" r="3" fill="#fff"/></svg><h2>請將手機橫放</h2><p>REFLECT 需要橫向畫面才能完整顯示，把手機轉成橫向就會自動排好。</p><button id="rotateFull" type="button" hidden>全螢幕並鎖定橫向</button></div>
 <button id="touchFull" type="button" aria-label="全螢幕">⛶</button>
 <div id="stage" aria-label="REFLECT 醫生評估介面">
@@ -4256,6 +4279,190 @@ body{touch-action:manipulation}
     if (LINK.remote || event.key !== "reflect-dual-window-message" || !event.newValue) return;
     try { dualReceive(JSON.parse(event.newValue)); } catch (_) {}
   });
+
+  // ===== 患者端手勢游標（非患側手食指 → 光點；食指姿勢停在按鈕上 1 秒 → 點擊）=====
+  const GESTURE = {
+    enabled: (() => { try { return localStorage.getItem("reflect-gesture") !== "0"; } catch (_) { return true; } })(),
+    swap: (() => { try { return localStorage.getItem("reflect-gesture-swap") === "1"; } catch (_) { return false; } })(),
+    running: false, token: 0, stream: null, video: null, frame: null, landmarker: null, raf: 0,
+    pos: null, pointing: false, pointVotes: 0, lostVotes: 0, lastTs: -1, lastRun: 0, lastSeen: 0,
+    target: null, dwellSince: 0, fired: null, cooldownUntil: 0, noteTimer: 0,
+    DWELL_MS: 1000, MARGIN: .08, HOLD_PAD: 14
+  };
+  function gestureState(state) { const b = document.getElementById("gestureToggle"); if (b && b.dataset.state !== state) b.dataset.state = state; }
+  function gestureNote(text, ms = 5000) {
+    const el = document.getElementById("gestureNote"); if (!el) return;
+    el.textContent = text; el.classList.add("show");
+    clearTimeout(GESTURE.noteTimer); GESTURE.noteTimer = setTimeout(() => el.classList.remove("show"), ms);
+  }
+  function gestureAffectedSide() {
+    return pretestSession?.side || document.querySelector('input[name="side"]:checked')?.value || patients[selected]?.side || "右側";
+  }
+  // 手部模型的左右標籤以「鏡像畫面」為準；我們餵的是未鏡像的畫面，所以標籤要反過來（可用 Shift+H 對調）
+  function gestureUserHand(label) {
+    const opposite = label === "Left" ? "Right" : "Left";
+    return GESTURE.swap ? label : opposite;
+  }
+  function gestureCursorHand() { return gestureAffectedSide() === "右側" ? "Left" : "Right"; }
+  // 食指伸出、其餘手指握起（用 3D 世界座標判斷，手指朝向鏡頭時也成立）
+  function gestureIsPointing(world) {
+    if (!world || world.length < 21) return false;
+    const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    const w = world[0];
+    const indexOut = d(w, world[8]) > d(w, world[6]) * 1.12 && d(w, world[8]) > d(w, world[5]) * 1.45;
+    if (!indexOut) return false;
+    const curled = [[12, 10], [16, 14], [20, 18]].filter(([tip, pip]) => d(w, world[tip]) < d(w, world[pip]) * 1.05).length;
+    return curled >= 2;
+  }
+  function gestureToClient(point) {
+    const m = GESTURE.MARGIN, span = 1 - 2 * m;
+    const nx = Math.max(0, Math.min(1, ((1 - point.x) - m) / span));   // 鏡像：手往右 → 游標往右
+    const ny = Math.max(0, Math.min(1, (point.y - m) / span));
+    const rect = document.getElementById("stage").getBoundingClientRect();
+    return { x: rect.left + nx * rect.width, y: rect.top + ny * rect.height, stageX: nx * 1920, stageY: ny * 1080 };
+  }
+  const GESTURE_SELECTOR = 'button,a[href],[role="button"],input:not([type="hidden"]),select,textarea,summary,label,[data-gesture]';
+  function gestureVisible(el) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.display !== "none" && cs.pointerEvents !== "none";
+  }
+  function gestureFindTarget(x, y) {
+    // 和真的用滑鼠點一樣：只看最上層的元素（被遮罩／彈窗擋住的按鈕不能穿透按）
+    const top = document.elementsFromPoint(x, y).find(el => !el.closest?.("#gCursor"));
+    let el = top;
+    for (let depth = 0; el && el !== document.body && el !== document.documentElement && depth < 7; depth++, el = el.parentElement) {
+      if (el.hasAttribute?.("data-no-gesture") || el.disabled || el.getAttribute?.("aria-disabled") === "true") return null;
+      if ((el.matches?.(GESTURE_SELECTOR) || getComputedStyle(el).cursor === "pointer") && gestureVisible(el)) return el;
+    }
+    return null;
+  }
+  function gestureClearTarget() {
+    if (GESTURE.target) GESTURE.target.classList.remove("g-hover");
+    GESTURE.target = null; GESTURE.dwellSince = 0;
+    document.getElementById("gCursor")?.style.setProperty("--p", "0");
+  }
+  function gestureHide() {
+    document.getElementById("gCursor")?.classList.remove("on", "point");
+    gestureClearTarget();
+    GESTURE.pos = null; GESTURE.pointing = false; GESTURE.pointVotes = 0; GESTURE.lostVotes = 0;
+  }
+  function gestureStep(now, result) {
+    const cursor = document.getElementById("gCursor");
+    const want = gestureCursorHand();
+    let pick = -1, best = -1;
+    (result?.landmarks || []).forEach((lm, i) => {
+      const cat = result.handednesses?.[i]?.[0] || result.handedness?.[i]?.[0];
+      if (!cat || gestureUserHand(cat.categoryName) !== want) return;
+      if ((cat.score ?? 1) > best) { best = cat.score ?? 1; pick = i; }
+    });
+    if (pick < 0) {
+      if (GESTURE.pos && now - GESTURE.lastSeen > 250) { gestureHide(); gestureState("on"); }
+      return;
+    }
+    GESTURE.lastSeen = now;
+    const tip = result.landmarks[pick][8];
+    const raw = gestureToClient(tip);
+    const prev = GESTURE.pos;
+    const jump = prev ? Math.hypot(raw.x - prev.x, raw.y - prev.y) : 0;
+    const alpha = !prev ? 1 : jump < 5 ? .16 : jump < 25 ? .34 : .62;
+    GESTURE.pos = prev ? { x: prev.x + (raw.x - prev.x) * alpha, y: prev.y + (raw.y - prev.y) * alpha } : { x: raw.x, y: raw.y };
+    // 姿勢去抖：連續 3 幀符合才算「比食指」，連續 4 幀不符合才放掉
+    if (gestureIsPointing(result.worldLandmarks?.[pick])) { GESTURE.pointVotes++; GESTURE.lostVotes = 0; if (GESTURE.pointVotes >= 3) GESTURE.pointing = true; }
+    else { GESTURE.lostVotes++; GESTURE.pointVotes = 0; if (GESTURE.lostVotes >= 4) GESTURE.pointing = false; }
+    cursor.style.transform = `translate(${GESTURE.pos.x}px,${GESTURE.pos.y}px)`;
+    cursor.classList.add("on"); cursor.classList.toggle("point", GESTURE.pointing);
+    gestureState("hand");
+    // 目標：直接命中才換新目標；已有目標時在外擴一圈內視為仍在目標上
+    let hit = gestureFindTarget(GESTURE.pos.x, GESTURE.pos.y);
+    if (!hit && GESTURE.target?.isConnected) {
+      const r = GESTURE.target.getBoundingClientRect(), pad = GESTURE.HOLD_PAD;
+      if (GESTURE.pos.x >= r.left - pad && GESTURE.pos.x <= r.right + pad && GESTURE.pos.y >= r.top - pad && GESTURE.pos.y <= r.bottom + pad) hit = GESTURE.target;
+    }
+    if (GESTURE.fired && hit !== GESTURE.fired) GESTURE.fired = null;   // 離開剛按過的按鈕後才會再次啟動
+    if (!hit || !GESTURE.pointing || hit === GESTURE.fired || now < GESTURE.cooldownUntil) {
+      if (GESTURE.target && (hit !== GESTURE.target || !GESTURE.pointing)) gestureClearTarget();
+      return;
+    }
+    if (hit !== GESTURE.target) { gestureClearTarget(); GESTURE.target = hit; GESTURE.dwellSince = now; hit.classList.add("g-hover"); }
+    const progress = Math.min(100, (now - GESTURE.dwellSince) / GESTURE.DWELL_MS * 100);
+    cursor.style.setProperty("--p", progress.toFixed(1));
+    if (progress >= 100) {
+      const el = GESTURE.target;
+      GESTURE.fired = el; GESTURE.cooldownUntil = now + 900;
+      gestureClearTarget();
+      try { el.focus?.({ preventScroll: true }); } catch (_) {}
+      el.click();
+    }
+  }
+  async function gestureStart() {
+    if (!GESTURE.enabled || GESTURE.running || dualRole !== "patient") return;
+    GESTURE.running = true; const token = ++GESTURE.token;
+    gestureState("loading");
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("no-camera-api");
+      if (!GESTURE.landmarker) {
+        const { FilesetResolver, HandLandmarker } = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.1.1/vision_bundle.mjs");
+        const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.1.1/wasm");
+        const options = { baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate: "GPU" }, runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 };
+        try { GESTURE.landmarker = await HandLandmarker.createFromOptions(files, options); }
+        catch (_) { options.baseOptions.delegate = "CPU"; GESTURE.landmarker = await HandLandmarker.createFromOptions(files, options); }
+      }
+      if (token !== GESTURE.token) return;
+      if (!GESTURE.stream) {
+        GESTURE.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" }, audio: false });
+      }
+      if (token !== GESTURE.token) { gestureStop(); return; }
+      if (!GESTURE.video) {
+        const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.setAttribute("aria-hidden", "true");
+        v.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none"; document.body.append(v);
+        GESTURE.video = v; GESTURE.frame = document.createElement("canvas");
+      }
+      GESTURE.video.srcObject = GESTURE.stream; await GESTURE.video.play();
+      if (savedCameraRotation === null) cameraRotation = GESTURE.video.videoHeight > GESTURE.video.videoWidth ? 0 : 90;
+      gestureState("on"); gestureNote("手勢操控已開啟：用非患側手比食指，停在按鈕上約 1 秒", 6000);
+      gestureLoop(token);
+    } catch (error) {
+      console.error("Gesture cursor error:", error);
+      GESTURE.running = false; gestureStop(true);
+      gestureState("error"); gestureNote("手勢操控無法啟動（鏡頭或手部模型未載入）", 7000);
+    }
+  }
+  function gestureLoop(token) {
+    if (token !== GESTURE.token || !GESTURE.running) return;
+    const now = performance.now(), v = GESTURE.video;
+    if (dualRole === "patient" && v && v.readyState >= 2 && v.currentTime !== GESTURE.lastTs && now - GESTURE.lastRun >= 40) {
+      GESTURE.lastTs = v.currentTime; GESTURE.lastRun = now;
+      try {
+        drawOrientedFrame(v, GESTURE.frame);
+        const result = GESTURE.landmarker.detectForVideo(GESTURE.frame, now);
+        gestureStep(now, result);
+        try { result.close?.(); } catch (_) {}
+      } catch (error) { console.error("Gesture tracking error:", error); }
+    }
+    GESTURE.raf = requestAnimationFrame(() => gestureLoop(token));
+  }
+  function gestureStop(keepModel) {
+    GESTURE.token++; GESTURE.running = false;
+    cancelAnimationFrame(GESTURE.raf); GESTURE.raf = 0;
+    gestureHide();
+    if (GESTURE.stream) { GESTURE.stream.getTracks().forEach(t => t.stop()); GESTURE.stream = null; }
+    if (GESTURE.video) GESTURE.video.srcObject = null;
+    if (!keepModel) gestureState("off");
+  }
+  document.getElementById("gestureToggle").addEventListener("click", event => {
+    event.stopPropagation();
+    GESTURE.enabled = !GESTURE.enabled;
+    try { localStorage.setItem("reflect-gesture", GESTURE.enabled ? "1" : "0"); } catch (_) {}
+    if (GESTURE.enabled) gestureStart(); else { gestureStop(); gestureNote("手勢操控已關閉", 2500); }
+  });
+  window.addEventListener("keydown", event => {
+    if (dualRole !== "patient" || !event.shiftKey || event.key.toLowerCase() !== "h" || /^(INPUT|TEXTAREA)$/.test(event.target?.tagName || "")) return;
+    GESTURE.swap = !GESTURE.swap; try { localStorage.setItem("reflect-gesture-swap", GESTURE.swap ? "1" : "0"); } catch (_) {}
+    gestureNote("游標手左右已對調：現在用" + (gestureAffectedSide() === "右側" ? (GESTURE.swap ? "右手" : "左手") : (GESTURE.swap ? "左手" : "右手")), 3500);
+  });
+  window.addEventListener("pagehide", () => gestureStop());
   document.getElementById("chooseDoctor").addEventListener("click", () => {
     dualRole = "doctor";
     document.body.classList.add("dual-mode", "dual-doctor");
@@ -4268,6 +4475,7 @@ body{touch-action:manipulation}
     document.getElementById("dualRoleGate").classList.add("hidden");
     dualSetStatus(false); dualSend("role:ready");
     dualWaitFor("等待醫師設定", "醫師確認患者資料並開始前測後，這個畫面會自動啟動鏡頭。" );
+    gestureStart();
   });
   // ===== 兩台電腦連線（房間代碼）=====
   const linkEl = id => document.getElementById(id);
