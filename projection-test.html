@@ -442,7 +442,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
   $("btnQuad").addEventListener("click", () => setEdit("quad"));
   $("btnRoi").addEventListener("click", () => setEdit("roi"));
   const syncShadowUi = () => { maskCv.style.display = cfg.shadow ? "block" : "none"; $("btnShadow").classList.toggle("on", cfg.shadow); $("btnAvoid").classList.toggle("on", cfg.avoid); };
-  $("btnShadow").addEventListener("click", () => { cfg.shadow = !cfg.shadow; save(); syncShadowUi(); if (cfg.shadow) msg("青色 = 預測的影子。青色出現在「亮的牆面」上＝預測偏了（加大外擴）；完全看不到青色＝剛好被真正的影子蓋住（預測準）。"); });
+  $("btnShadow").addEventListener("click", () => { cfg.shadow = !cfg.shadow; save(); syncShadowUi(); if (cfg.shadow) msg("青色 = 預測的影子（含外擴的安全邊界）。真正的影子沒有光，青色在影子裡看不見；看得到的青色＝影子外圍的安全邊界。青色外面還有黑色露出來＝外擴不夠，請調大。"); });
   $("btnAvoid").addEventListener("click", () => { cfg.avoid = !cfg.avoid; save(); syncShadowUi(); relocations = 0; if (cfg.avoid) msg("避影子：蘋果落在影子裡超過 0.8 秒、手還沒靠近時，會自動搬到最近的亮處；影子離開後再搬回原位。"); });
   $("rngMargin").value = cfg.margin; $("marginVal").textContent = cfg.margin; $("rngMargin").addEventListener("input", () => { cfg.margin = Number($("rngMargin").value); $("marginVal").textContent = cfg.margin; save(); });
   syncShadowUi();
