@@ -607,6 +607,7 @@ section#game-screen:before{display:none}
 </style>
 <style id="projection-mode">
 /* 投影版：校正頁（iframe）、等待畫面上的投影設定鈕、結果頁「退出重來」 */
+.camera-box video,.camera-box canvas,.camera-inset canvas,.live-camera canvas{transform:none!important}
 #projSetup{position:fixed;inset:0;z-index:2147481500;background:#000}
 #projSetup.hidden{display:none}
 #projSetup iframe{display:block;width:100%;height:100%;border:0;background:#000}
@@ -855,6 +856,9 @@ body{touch-action:manipulation}
 </div>
 <script>
 (() => {
+  // 投影版：鏡頭在玩家身後、和玩家看同一個方向，畫面本來就是玩家看到的樣子，所以全部不鏡像。
+  const PROJECTION = true;
+  const mx = v => PROJECTION ? v : 1 - v;
   const patients = [
     { label: "患者A", name: "王小明", side: "左側" },
     { label: "患者B", name: "陳美玲", side: "右側" },
@@ -1222,7 +1226,7 @@ body{touch-action:manipulation}
     enabled: true,      // false = 關閉人形外框，只顯示骨架
     mode: "avatar",     // "avatar" = 人形模型直接綁在骨架上（穩定，只要有骨架就有形體）
                         // "mask"   = 用 MediaPipe 分割遮罩描真實輪廓（較不穩定，需要好光線）
-    mirror: true,       // true = 鏡像顯示（和左上角鏡頭小視窗一致）
+    mirror: !PROJECTION,       // true = 鏡像顯示（和左上角鏡頭小視窗一致）
     gapPx: 8,           // 外框離身體多遠（舞台像素）
     linePx: 6,          // 外框亮線粗細（舞台像素）
     glowPx: 18,         // 外層藍光粗細（舞台像素），骨架是 15
@@ -1492,12 +1496,12 @@ body{touch-action:manipulation}
   function gamePosePoint(point, aspect) {
     const view = poseViewport(aspect);
     // Keep the whole game skeleton in the live camera frame, matching pretest.
-    return { x: view.left + (1 - point.x) * view.width, y: view.top + point.y * view.height };
+    return { x: view.left + mx(point.x) * view.width, y: view.top + point.y * view.height };
   }
 
   function gameInputPoint(point, aspect, neutral) {
     const view = poseViewport(aspect);
-    const base = { x: view.left + (1 - point.x) * view.width, y: view.top + point.y * view.height };
+    const base = { x: view.left + mx(point.x) * view.width, y: view.top + point.y * view.height };
     if (!neutral) return base;
     const gain = ensureGameGain(neutral, aspect);
     return { x: (gain.offsetX || 0) + base.x * gain.x, y: (gain.offsetY || 0) + base.y * gain.y };
@@ -1684,8 +1688,7 @@ body{touch-action:manipulation}
     imageCanvas.height = Math.round(640 * frame.height / frame.width);
     const context = imageCanvas.getContext("2d");
     context.save();
-    context.translate(imageCanvas.width, 0);
-    context.scale(-1, 1);
+    if (!PROJECTION) { context.translate(imageCanvas.width, 0); context.scale(-1, 1); }
     context.drawImage(frame, 0, 0, imageCanvas.width, imageCanvas.height);
     context.restore();
     let stored = [];
@@ -1838,7 +1841,7 @@ body{touch-action:manipulation}
     const lift = neutral.armLength * Math.sin(Math.min(angle, 90) * Math.PI / 180);
     const wx = neutral.wristX + u * gameLateralRange() * neutral.armLength / aspect;
     const wy = neutral.wristY - lift;
-    const bx = view.left + (1 - wx) * view.width, by = view.top + wy * view.height;
+    const bx = view.left + mx(wx) * view.width, by = view.top + wy * view.height;
     return { x: (gain.offsetX || 0) + bx * gain.x, y: (gain.offsetY || 0) + by * gain.y, angle };
   }
 
@@ -2584,7 +2587,7 @@ body{touch-action:manipulation}
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!ANN.items.length && !ANN.draft) return;
     const view = poseViewport(aspect);
-    annDraw(ctx, q => ({ x:view.left + (1 - q.x) * view.width, y:view.top + q.y * view.height }), view.height, pose, aspect);
+    annDraw(ctx, q => ({ x:view.left + mx(q.x) * view.width, y:view.top + q.y * view.height }), view.height, pose, aspect);
   }
   // patient: called from the pose loop on every frame
   function annPatientRender(pose, aspect) {
@@ -2601,8 +2604,8 @@ body{touch-action:manipulation}
     const width = 640, height = Math.round(640 * frame.height / frame.width);
     const shot = document.createElement("canvas"); shot.width = width; shot.height = height;
     const ctx = shot.getContext("2d");
-    ctx.save(); ctx.translate(width, 0); ctx.scale(-1, 1); ctx.drawImage(frame, 0, 0, width, height); ctx.restore();
-    annDraw(ctx, q => ({ x:(1 - q.x) * width, y:q.y * height }), height, ANN.lastPose, frame.width / frame.height);
+    ctx.save(); if (PROJECTION) ctx.drawImage(frame, 0, 0, width, height); else { ctx.translate(width, 0); ctx.scale(-1, 1); ctx.drawImage(frame, 0, 0, width, height); } ctx.restore();
+    annDraw(ctx, q => ({ x:mx(q.x) * width, y:q.y * height }), height, ANN.lastPose, frame.width / frame.height);
     const now = Date.now(), merge = ANN.shot.id && now - ANN.shot.at < 4000;
     ANN.shot.count = merge ? ANN.shot.count + 1 : 1;
     const part = ANN_NAMES[item.i] || "畫面";
@@ -2652,7 +2655,7 @@ body{touch-action:manipulation}
     const guest = LIVE.guest;
     if (guest.view === "game") {
       const view = poseViewport(guest.aspect), X = local.x * 1.5, Y = local.y * 1.5;
-      return { x:1 - (X - view.left) / view.width, y:(Y - view.top) / view.height, aspect:guest.aspect };
+      return { x:mx((X - view.left) / view.width), y:(Y - view.top) / view.height, aspect:guest.aspect };
     }
     if (!guest.bitmap) return null;
     const W = guest.bitmap.width, H = guest.bitmap.height, scale = Math.min(1280 / W, 720 / H);
@@ -4297,7 +4300,7 @@ body{touch-action:manipulation}
 
 
   // ===== 投影版：校正資料、校正頁、退出重來 =====
-  const PROJECTION = true, PROJ_KEY = "reflect-projection-test";
+  const PROJ_KEY = "reflect-projection-test";
   function projConfig() { try { return JSON.parse(localStorage.getItem(PROJ_KEY) || "null"); } catch (_) { return null; } }
   function projReady() { const c = projConfig(); return !!(c && c.calibrated && c.savedAt && Array.isArray(c.quad)); }
   // 背後鏡頭用校正頁選的那支（找不到就退回預設鏡頭）
@@ -4380,7 +4383,8 @@ body{touch-action:manipulation}
   // 手部模型的左右標籤以「鏡像畫面」為準；我們餵的是未鏡像的畫面，所以標籤要反過來（可用 Shift+H 對調）
   function gestureUserHand(label) {
     const opposite = label === "Left" ? "Right" : "Left";
-    return GESTURE.swap ? label : opposite;
+    // 投影版：後方鏡頭的畫面等同「鏡像」，手部模型的標籤不用反過來
+    return (PROJECTION ? !GESTURE.swap : GESTURE.swap) ? label : opposite;
   }
   function gestureCursorHand() { return gestureAffectedSide() === "右側" ? "Left" : "Right"; }
   // 食指伸出、其餘手指握起（用 3D 世界座標判斷，手指朝向鏡頭時也成立）
@@ -4395,7 +4399,7 @@ body{touch-action:manipulation}
   }
   function gestureToClient(point) {
     const m = GESTURE.MARGIN, span = 1 - 2 * m;
-    const nx = Math.max(0, Math.min(1, ((1 - point.x) - m) / span));   // 鏡像：手往右 → 游標往右
+    const nx = Math.max(0, Math.min(1, (mx(point.x) - m) / span));   // 手往右 → 游標往右
     const ny = Math.max(0, Math.min(1, (point.y - m) / span));
     const rect = document.getElementById("stage").getBoundingClientRect();
     return { x: rect.left + nx * rect.width, y: rect.top + ny * rect.height, stageX: nx * 1920, stageY: ny * 1080 };
