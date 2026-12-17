@@ -43,6 +43,19 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
 #sidebox .tag{position:absolute;left:8px;top:8px;padding:4px 10px;border-radius:999px;background:#000a;color:#fff;font-size:16px}
 #calib{position:absolute;inset:0;z-index:60;background:#000;display:none}
 #calib i{position:absolute;width:200px;height:200px;background:#fff}
+#wizHead{flex-basis:100%;display:none}
+#wizTop{display:flex;gap:12px;align-items:center;font-size:17px;color:var(--soft);font-weight:700}
+#wizOk{color:#1f8a4a}
+#wizTitle{font-size:30px;font-weight:800;margin:4px 0}
+#wizDesc{font-size:20px;line-height:1.55;color:#24365e;max-width:1100px}
+#wizNav{flex-basis:100%;display:none;gap:10px;align-items:center;order:99}
+#msg{order:98}
+#bar button.link{border:0;background:none;color:var(--soft);text-decoration:underline;font-weight:500;font-size:16px;margin-left:auto}
+#bar button:disabled{opacity:.4;cursor:not-allowed}
+body.wiz #wizHead,body.wiz #wizNav{display:flex}
+body.wiz #wizHead{flex-direction:column}
+body.wiz:not(.wiz-test) #hud{display:none}
+body.wiz #bar [data-step]:not(.cur){display:none!important}
 .hide-ui #hud,.hide-ui #bar,.hide-ui #cam,.hide-ui #sidebox{display:none!important}
 </style>
 </head>
@@ -53,27 +66,29 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
   <div id="hand"></div>
   <div id="hud"><div class="big">已摘 <b id="count">0</b> 顆</div><div id="hudInfo"></div></div>
   <div id="bar">
-    <select id="camSelect" aria-label="選擇背後鏡頭"></select>
-    <button id="btnCam" type="button">開啟背後鏡頭</button>
-    <button id="btnCalib" type="button">自動校正</button>
-    <button id="btnQuad" type="button">調整投影範圍</button>
-    <button id="btnRoi" type="button">畫站位區</button>
-    <select id="selHand" aria-label="追蹤哪隻手"><option value="auto">自動（舉得較高的手）</option><option value="left">畫面左邊的手</option><option value="right">畫面右邊的手</option></select>
-    <label>蓄力 <input id="rngHold" type="range" min="0.5" max="3" step="0.1" value="1.5"><b id="holdVal">1.5</b> 秒</label>
-    <select id="sideSelect" aria-label="選擇側面鏡頭"></select>
-    <button id="btnSide" type="button">開啟側面鏡頭</button>
-    <button id="btnShadow" type="button">影子預測</button>
-    <button id="btnAvoid" type="button">避影子蘋果</button>
-    <label>影子外擴 <input id="rngMargin" type="range" min="0" max="300" step="10" value="110"><b id="marginVal">110</b> px</label>
-    <button id="btnExp" type="button">鎖定曝光</button>
+    <div id="wizHead"><div id="wizTop"><span id="wizNum"></span><span id="wizOk"></span></div><div id="wizTitle"></div><div id="wizDesc"></div></div>
+    <select id="camSelect" data-step="1" aria-label="選擇背後鏡頭"></select>
+    <button id="btnCam" data-step="1" type="button">開啟背後鏡頭</button>
+    <button id="btnCalib" data-step="4" type="button">自動校正</button>
+    <button id="btnQuad" data-step="4" type="button">調整投影範圍</button>
+    <button id="btnRoi" data-step="5" type="button">畫站位區</button>
+    <select id="selHand" data-step="6" aria-label="追蹤哪隻手"><option value="auto">自動（舉得較高的手）</option><option value="left">畫面左邊的手</option><option value="right">畫面右邊的手</option></select>
+    <label data-step="6">蓄力 <input id="rngHold" type="range" min="0.5" max="3" step="0.1" value="1.5"><b id="holdVal">1.5</b> 秒</label>
+    <select id="sideSelect" data-step="2" aria-label="選擇側面鏡頭"></select>
+    <button id="btnSide" data-step="2" type="button">開啟側面鏡頭</button>
+    <button id="btnShadow" data-step="7" type="button">影子預測</button>
+    <button id="btnAvoid" data-step="7" type="button">避影子蘋果</button>
+    <label data-step="7">影子外擴 <input id="rngMargin" type="range" min="0" max="300" step="10" value="110"><b id="marginVal">110</b> px</label>
+    <button id="btnExp" data-step="3" type="button">鎖定曝光</button>
     <button id="btnCamPanel" type="button" class="on">鏡頭畫面 (C)</button>
-    <button id="btnReset" type="button">歸零計數</button>
+    <button id="btnReset" data-step="6" type="button">歸零計數</button>
     <button id="btnFull" type="button">全螢幕 (F)</button>
-    <button id="btnSave" type="button" class="primary">儲存並完成</button>
-    <button id="btnExport" type="button">匯出設定</button>
-    <button id="btnImport" type="button">匯入設定</button>
-    <button id="btnClose" type="button" style="display:none">關閉（不儲存）</button>
+    <button id="btnSave" data-step="8" type="button" class="primary">儲存並完成</button>
+    <button id="btnExport" data-step="8" type="button">匯出設定</button>
+    <button id="btnImport" data-step="8" type="button">匯入設定</button>
+    <button id="btnClose" data-step="8" type="button" style="display:none">關閉（不儲存）</button>
     <input id="fileImport" type="file" accept="application/json,.json" hidden>
+    <div id="wizNav"><button id="wizPrev" type="button">← 上一步</button><button id="wizNext" type="button" class="primary">下一步 →</button><button id="wizAdv" type="button" class="link">顯示全部按鈕</button></div>
     <div id="msg">按「開啟鏡頭」開始。H 鍵隱藏／顯示所有操作介面。</div>
   </div>
   <div id="cam"><video id="video" muted playsinline autoplay></video><canvas id="camCanvas"></canvas><span class="tag" id="camTag">鏡頭畫面（不鏡像）</span></div>
@@ -515,6 +530,42 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
     const k = event.key.toLowerCase();
     if (k === "f") toggleFull(); else if (k === "h") document.body.classList.toggle("hide-ui"); else if (k === "c") $("btnCamPanel").click();
   });
+
+  // ---------- 步驟精靈：一次只顯示一步 ----------
+  const STEPS = [
+    { t: "選背後鏡頭", d: "從下拉選單選擇放在玩家身後的外接 webcam，再按「開啟背後鏡頭」。右下角看到鏡頭畫面就完成。", ok: () => !!stream, need: true },
+    { t: "側面鏡頭（可略過）", d: "選筆電內建鏡頭當側面鏡頭，不能和背後鏡頭選同一支。不需要的話直接按「下一步」。", ok: () => !!sideStream },
+    { t: "鎖定曝光（建議，可略過）", d: "先把投影畫面和現場燈光調成展覽時的狀態，再按「鎖定曝光」，避免人一走動畫面忽亮忽暗。有些鏡頭不支援，不支援就按「下一步」。" },
+    { t: "自動校正", d: "請讓玩家先離開鏡頭畫面。按「自動校正」，投影會閃黑和亮，系統自己算出投影畫面在鏡頭裡的位置。失敗的話改按「調整投影範圍」，手動拖四個白點對準投影畫面的四個角。", ok: () => cfg.calibrated, need: true },
+    { t: "畫站位區", d: "請玩家先站到實際遊玩的位置。按「畫站位區」，在右下角鏡頭畫面上拖出黃色虛線框，框住玩家站的區域（比身體活動範圍稍大一點）。框外的人不會被當成玩家。雙擊可還原成整個畫面。", ok: () => cfg.roi.w < .99 || cfg.roi.h < .99 },
+    { t: "手感測試", d: "玩家站在框內，舉手到蘋果上方，藍色圓點要跟著手走，停住約 1 到 2 秒蘋果就會被摘下。可調整追蹤哪隻手和蓄力秒數，覺得太快或太慢就改。" },
+    { t: "影子測試", d: "按「影子預測」，人站進去舉手，青色是預測的影子加上安全邊界。如果牆上真正的黑影露出青色外面，就把「影子外擴」拉大。再按「避影子蘋果」，用身體遮住蘋果，它應該會自己跳到亮處。" },
+    { t: "儲存並完成", d: "確認都沒問題後按「儲存並完成」。建議再按「匯出設定」備份一份，瀏覽器資料被清掉時可以匯入還原。" }
+  ];
+  let wizStep = 0, wizOn = true;
+  function wizRender() {
+    document.body.classList.toggle("wiz", wizOn);
+    document.body.classList.toggle("wiz-test", wizStep >= 5 && wizStep <= 6);   // 數字面板只在測試步驟顯示
+    $("wizAdv").textContent = wizOn ? "顯示全部按鈕" : "回到步驟模式";
+    if (!wizOn) { $("wizNav").style.display = "flex"; $("wizPrev").style.display = $("wizNext").style.display = "none"; return; }
+    $("wizNav").style.display = ""; $("wizPrev").style.display = $("wizNext").style.display = "";
+    const st = STEPS[wizStep], n = wizStep + 1;
+    document.querySelectorAll("#bar [data-step]").forEach(el => el.classList.toggle("cur", Number(el.dataset.step) === n));
+    $("wizNum").textContent = "步驟 " + n + " / " + STEPS.length;
+    const done = st.ok ? st.ok() : false;
+    $("wizOk").textContent = st.ok ? (done ? "✓ 已完成" : (st.need ? "尚未完成" : "尚未設定")) : "";
+    $("wizOk").style.color = done ? "#1f8a4a" : "#b36b00";
+    $("wizTitle").textContent = st.t; $("wizDesc").textContent = st.d;
+    $("wizPrev").disabled = wizStep === 0;
+    $("wizNext").style.display = wizStep === STEPS.length - 1 ? "none" : "";
+    $("wizNext").disabled = !!(st.need && !done);
+    $("wizNext").textContent = st.need && !done ? "完成這步才能下一步" : (st.ok && !done ? "略過，下一步 →" : "下一步 →");
+  }
+  $("wizPrev").addEventListener("click", () => { if (wizStep > 0) { setEdit(""); wizStep--; wizRender(); } });
+  $("wizNext").addEventListener("click", () => { if (wizStep < STEPS.length - 1) { setEdit(""); wizStep++; wizRender(); } });
+  $("wizAdv").addEventListener("click", () => { wizOn = !wizOn; wizRender(); });
+  setInterval(() => { if (wizOn) wizRender(); }, 400);   // 步驟完成狀態自動更新
+  wizRender();
   (async () => {
     await listCameras();
     if (cfg.deviceId) await startCamera();
