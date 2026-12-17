@@ -37,9 +37,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
 #cam video{display:block;width:100%;height:auto}
 #cam canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
 #cam .tag{position:absolute;left:8px;top:8px;padding:4px 10px;border-radius:999px;background:#000a;color:#fff;font-size:16px}
+#bar button.primary{background:linear-gradient(to bottom,#7be29a,#2f8f4e);border-color:#1f6f3b;color:#fff}
+#sidebox{position:absolute;right:688px;bottom:24px;z-index:30;width:320px;border-radius:16px;overflow:hidden;background:#111;border:3px solid #fff;box-shadow:0 8px 30px #23446655;display:none}
+#sidebox video{display:block;width:100%;height:auto}
+#sidebox .tag{position:absolute;left:8px;top:8px;padding:4px 10px;border-radius:999px;background:#000a;color:#fff;font-size:16px}
 #calib{position:absolute;inset:0;z-index:60;background:#000;display:none}
 #calib i{position:absolute;width:200px;height:200px;background:#fff}
-.hide-ui #hud,.hide-ui #bar,.hide-ui #cam{display:none!important}
+.hide-ui #hud,.hide-ui #bar,.hide-ui #cam,.hide-ui #sidebox{display:none!important}
 </style>
 </head>
 <body>
@@ -49,13 +53,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
   <div id="hand"></div>
   <div id="hud"><div class="big">已摘 <b id="count">0</b> 顆</div><div id="hudInfo"></div></div>
   <div id="bar">
-    <select id="camSelect" aria-label="選擇鏡頭"></select>
-    <button id="btnCam" type="button">開啟鏡頭</button>
+    <select id="camSelect" aria-label="選擇背後鏡頭"></select>
+    <button id="btnCam" type="button">開啟背後鏡頭</button>
     <button id="btnCalib" type="button">自動校正</button>
     <button id="btnQuad" type="button">調整投影範圍</button>
     <button id="btnRoi" type="button">畫站位區</button>
     <select id="selHand" aria-label="追蹤哪隻手"><option value="auto">自動（舉得較高的手）</option><option value="left">畫面左邊的手</option><option value="right">畫面右邊的手</option></select>
     <label>蓄力 <input id="rngHold" type="range" min="0.5" max="3" step="0.1" value="1.5"><b id="holdVal">1.5</b> 秒</label>
+    <select id="sideSelect" aria-label="選擇側面鏡頭"></select>
+    <button id="btnSide" type="button">開啟側面鏡頭</button>
     <button id="btnShadow" type="button">影子預測</button>
     <button id="btnAvoid" type="button">避影子蘋果</button>
     <label>影子外擴 <input id="rngMargin" type="range" min="0" max="300" step="10" value="110"><b id="marginVal">110</b> px</label>
@@ -63,9 +69,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
     <button id="btnCamPanel" type="button" class="on">鏡頭畫面 (C)</button>
     <button id="btnReset" type="button">歸零計數</button>
     <button id="btnFull" type="button">全螢幕 (F)</button>
+    <button id="btnSave" type="button" class="primary">儲存並完成</button>
+    <button id="btnExport" type="button">匯出設定</button>
+    <button id="btnImport" type="button">匯入設定</button>
+    <button id="btnClose" type="button" style="display:none">關閉（不儲存）</button>
+    <input id="fileImport" type="file" accept="application/json,.json" hidden>
     <div id="msg">按「開啟鏡頭」開始。H 鍵隱藏／顯示所有操作介面。</div>
   </div>
   <div id="cam"><video id="video" muted playsinline autoplay></video><canvas id="camCanvas"></canvas><span class="tag" id="camTag">鏡頭畫面（不鏡像）</span></div>
+  <div id="sidebox"><video id="sideVideo" muted playsinline autoplay></video><span class="tag" id="sideTag">側面鏡頭</span></div>
   <div id="calib"></div>
 </div>
 <script>
@@ -78,7 +90,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
 
   // ---------- 設定（存在這台電腦的瀏覽器）----------
   const SAVE_KEY = "reflect-projection-test";
-  const cfg = { quad: [[.1, .1], [.9, .1], [.9, .9], [.1, .9]], roi: { x: 0, y: 0, w: 1, h: 1 }, hand: "auto", hold: 1.5, deviceId: "", calibrated: false, shadow: false, avoid: false, margin: 110 };
+  const cfg = { quad: [[.1, .1], [.9, .1], [.9, .9], [.1, .9]], roi: { x: 0, y: 0, w: 1, h: 1 }, hand: "auto", hold: 1.5, deviceId: "", calibrated: false, shadow: false, avoid: false, margin: 110, sideDeviceId: "", savedAt: 0 };
+  const EMBED = new URLSearchParams(location.search).has("embed");   // 嵌在遊戲頁裡時 = 校正流程
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(SAVE_KEY) || "{}")); } catch (_) {}
   const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(cfg)); } catch (_) {} };
 
@@ -195,9 +208,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
   async function listCameras() {
     try {
       const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
-      const sel = $("camSelect"); sel.replaceChildren();
-      list.forEach((d, i) => { const o = document.createElement("option"); o.value = d.deviceId; o.textContent = d.label || ("鏡頭 " + (i + 1)); sel.append(o); });
-      if (cfg.deviceId && list.some(d => d.deviceId === cfg.deviceId)) sel.value = cfg.deviceId;
+      const fill = (sel, saved, none) => {
+        sel.replaceChildren();
+        if (none) { const o = document.createElement("option"); o.value = ""; o.textContent = none; sel.append(o); }
+        list.forEach((d, i) => { const o = document.createElement("option"); o.value = d.deviceId; o.textContent = d.label || ("鏡頭 " + (i + 1)); sel.append(o); });
+        if (saved && list.some(d => d.deviceId === saved)) sel.value = saved;
+      };
+      fill($("camSelect"), cfg.deviceId); fill($("sideSelect"), cfg.sideDeviceId, "（不使用側面鏡頭）");
     } catch (_) {}
   }
   let stream = null;
@@ -210,7 +227,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
   }
   async function startCamera() {
     try {
-      const id = $("camSelect").value;
+      const id = $("camSelect").value || cfg.deviceId;
       const s = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ width: { ideal: 1280 }, height: { ideal: 720 } }, id ? { deviceId: { exact: id } } : {}), audio: false });
       await attachStream(s);
       cfg.deviceId = s.getVideoTracks()[0].getSettings().deviceId || ""; save();
@@ -218,6 +235,21 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
       msg("鏡頭已開啟（" + video.videoWidth + "×" + video.videoHeight + "）。" + (cfg.calibrated ? "沿用上次的校正。" : "請先按「自動校正」。"));
       loadModel();
     } catch (error) { msg("無法開啟鏡頭：" + (error.message || error.name), true); }
+  }
+  let sideStream = null; const sideVideo = $("sideVideo"), sideBox = $("sidebox");
+  function stopSide() { sideStream?.getTracks().forEach(t => t.stop()); sideStream = null; sideVideo.srcObject = null; sideBox.style.display = "none"; $("btnSide").textContent = "開啟側面鏡頭"; $("btnSide").classList.remove("on"); }
+  async function startSide() {
+    const id = $("sideSelect").value || cfg.sideDeviceId;
+    if (!id) { msg("側面鏡頭選「不使用」。需要的話請先選一支側面鏡頭。"); stopSide(); cfg.sideDeviceId = ""; save(); return; }
+    if (id === cfg.deviceId && stream) { msg("側面鏡頭不能跟背後鏡頭選同一支，請改選另一支。", true); return; }
+    try {
+      stopSide();
+      sideStream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      sideVideo.srcObject = sideStream; await sideVideo.play().catch(() => {}); sideBox.style.display = "block";
+      cfg.sideDeviceId = sideStream.getVideoTracks()[0].getSettings().deviceId || id; save(); await listCameras();
+      $("btnSide").textContent = "關閉側面鏡頭"; $("btnSide").classList.add("on");
+      msg("側面鏡頭已開啟（" + sideVideo.videoWidth + "×" + sideVideo.videoHeight + "）。之後用來估算肩部角度，請確認畫面看得到玩家的側面。");
+    } catch (error) { msg("無法開啟側面鏡頭：" + (error.message || error.name), true); }
   }
   async function lockExposure() {
     const track = stream?.getVideoTracks()[0];
@@ -446,6 +478,31 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
   $("btnAvoid").addEventListener("click", () => { cfg.avoid = !cfg.avoid; save(); syncShadowUi(); relocations = 0; if (cfg.avoid) msg("避影子：蘋果落在影子裡超過 0.8 秒、手還沒靠近時，會自動搬到最近的亮處；影子離開後再搬回原位。"); });
   $("rngMargin").value = cfg.margin; $("marginVal").textContent = cfg.margin; $("rngMargin").addEventListener("input", () => { cfg.margin = Number($("rngMargin").value); $("marginVal").textContent = cfg.margin; save(); });
   syncShadowUi();
+  $("btnSide").addEventListener("click", () => sideStream ? stopSide() : startSide());
+  $("sideSelect").addEventListener("change", () => { cfg.sideDeviceId = $("sideSelect").value; save(); if (sideStream) startSide(); });
+  $("btnSave").addEventListener("click", () => {
+    if (!cfg.calibrated) { msg("還沒校正。請先按「自動校正」（或手動調整投影範圍）。", true); return; }
+    cfg.savedAt = Date.now(); save();
+    msg("已儲存。" + (EMBED ? "" : "這台電腦的瀏覽器會記住，遊戲頁會直接使用。"));
+    if (EMBED) parent.postMessage({ type: "reflect-setup-done" }, "*");
+  });
+  $("btnExport").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify({ app: "reflect-projection", version: 1, cfg }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "reflect-projection-setup.json"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    msg("已匯出設定檔。建議展覽前備份一份，瀏覽器資料被清掉時可以匯入還原（換電腦或換瀏覽器後請重新選鏡頭）。");
+  });
+  $("btnImport").addEventListener("click", () => $("fileImport").click());
+  $("fileImport").addEventListener("change", async () => {
+    const file = $("fileImport").files[0]; $("fileImport").value = ""; if (!file) return;
+    try {
+      const data = JSON.parse(await file.text()), c = data.cfg || data;
+      if (!Array.isArray(c.quad) || c.quad.length !== 4) throw new Error("檔案裡沒有投影範圍資料");
+      Object.assign(cfg, c); rebuildH(); save();
+      $("selHand").value = cfg.hand; $("rngHold").value = cfg.hold; $("holdVal").textContent = cfg.hold; $("rngMargin").value = cfg.margin; $("marginVal").textContent = cfg.margin; syncShadowUi(); await listCameras();
+      msg("已匯入設定。若是換了電腦或瀏覽器，請重新選鏡頭。");
+    } catch (error) { msg("匯入失敗：" + (error.message || error), true); }
+  });
+  if (EMBED) { $("btnClose").style.display = ""; $("btnClose").addEventListener("click", () => parent.postMessage({ type: "reflect-setup-cancel" }, "*")); }
   $("btnExp").addEventListener("click", lockExposure);
   $("btnFull").addEventListener("click", toggleFull);
   $("btnReset").addEventListener("click", () => { picked = 0; $("count").textContent = 0; });
@@ -458,11 +515,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(-
     const k = event.key.toLowerCase();
     if (k === "f") toggleFull(); else if (k === "h") document.body.classList.toggle("hide-ui"); else if (k === "c") $("btnCamPanel").click();
   });
-  listCameras();
+  (async () => {
+    await listCameras();
+    if (cfg.deviceId) await startCamera();
+    if (cfg.sideDeviceId) await startSide();
+  })();
   requestAnimationFrame(loop);
 
   // 除錯／測試用
-  window.REFLECT_PROJ = { TARGETS, shadowAt, spotShaded, computeShadow, cfg, S, solveH, applyH, invertH, findMarkers, quadFromMarkers, handlePoses, attachStream, autoCalibrate, rebuildH, picked: () => picked, MARK_CENTERS };
+  window.REFLECT_PROJ = { startSide, stopSide, TARGETS, shadowAt, spotShaded, computeShadow, cfg, S, solveH, applyH, invertH, findMarkers, quadFromMarkers, handlePoses, attachStream, autoCalibrate, rebuildH, picked: () => picked, MARK_CENTERS };
 })();
 </script>
 </body>
