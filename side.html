@@ -124,6 +124,45 @@ function drawOverlay(lm, v) {
   for (const [a, b] of [[si, ei], [si, hi]]) { if ((lm[a].visibility ?? 0) < .5 || (lm[b].visibility ?? 0) < .5) continue; const [x1, y1] = P(lm[a]), [x2, y2] = P(lm[b]); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
   g.fillStyle = "#fff"; for (const i of [si, ei, hi]) { if ((lm[i].visibility ?? 0) < .5) continue; const [x, y] = P(lm[i]); g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); }
 }
+// ---------- 把「手機上看到的畫面」（影像＋骨架＋角度）壓成小張 JPEG 傳給醫師端 ----------
+const VF = { cv: null, busy: false, at: 0 };
+function composeAndSend(lm, v, ang) {
+  if (!S.open || !S.conn || VF.busy) return;
+  const nowT = performance.now(); if (nowT - VF.at < 125) return;          // 約 8 張／秒
+  if ((S.conn.dataChannel?.bufferedAmount || 0) > 300000) return;           // 網路塞住就丟掉，不累積延遲
+  const vw = v.videoWidth, vh = v.videoHeight; if (!vw || !vh) return;
+  const OW = vw < vh ? 360 : 640, OH = Math.round(OW * vh / vw);
+  if (!VF.cv) VF.cv = document.createElement("canvas");
+  const c = VF.cv; if (c.width !== OW || c.height !== OH) { c.width = OW; c.height = OH; }
+  const g = c.getContext("2d"), mirror = S.facing === "user";
+  g.save(); if (mirror) { g.translate(OW, 0); g.scale(-1, 1); } g.drawImage(v, 0, 0, OW, OH); g.restore();
+  const k = OW / 360;
+  if (lm) {
+    const P = p => [(mirror ? 1 - p.x : p.x) * OW, p.y * OH];
+    const [si, ei, hi] = S.side === "左側" ? [11, 13, 23] : [12, 14, 24];
+    const ok = i => (lm[i].visibility ?? 0) >= .5;
+    if (ok(si) && ok(ei) && ok(hi)) {   // 角度弧線（肩為頂點：往髖 ↔ 往肘）
+      const [sx, sy] = P(lm[si]), [ex, ey] = P(lm[ei]), [hx, hy] = P(lm[hi]);
+      const a1 = Math.atan2(hy - sy, hx - sx), a2 = Math.atan2(ey - sy, ex - sx);
+      let d = a2 - a1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      g.fillStyle = "rgba(255,214,102,.35)"; g.strokeStyle = "#ffd666"; g.lineWidth = 3 * k;
+      g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, 56 * k, a1, a1 + d, d < 0); g.closePath(); g.fill(); g.stroke();
+    }
+    g.lineWidth = 6 * k; g.lineCap = "round"; g.strokeStyle = "#3380eb";
+    for (const [a, b] of [[si, ei], [si, hi]]) { if (!ok(a) || !ok(b)) continue; const [x1, y1] = P(lm[a]), [x2, y2] = P(lm[b]); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+    g.fillStyle = "#fff"; for (const i of [si, ei, hi]) { if (!ok(i)) continue; const [x, y] = P(lm[i]); g.beginPath(); g.arc(x, y, 8 * k, 0, 7); g.fill(); }
+  }
+  g.textAlign = "center"; g.shadowColor = "#000"; g.shadowBlur = 10 * k; g.fillStyle = "#fff";
+  g.font = `800 ${84 * k}px system-ui,"Noto Sans TC",sans-serif`; g.fillText(ang == null ? "—" : Math.round(ang) + "°", OW / 2, OH * .36);
+  g.font = `600 ${15 * k}px system-ui,"Noto Sans TC",sans-serif`; g.fillText("肩屈曲角度（0°＝手垂下，90°＝平舉）", OW / 2, OH * .36 + 24 * k);
+  g.textAlign = "left"; g.font = `700 ${15 * k}px system-ui,"Noto Sans TC",sans-serif`; g.fillText("患側：" + S.side.replace("側", ""), 12 * k, 24 * k);
+  g.shadowBlur = 0;
+  VF.busy = true; VF.at = nowT;
+  c.toBlob(async blob => {
+    try { if (blob && S.open && S.conn) S.conn.send({ t: "vf", b: await blob.arrayBuffer(), a: ang == null ? null : Math.round(ang) }); } catch (_) {}
+    VF.busy = false;
+  }, "image/jpeg", .6);
+}
 function loop() {
   S.raf = requestAnimationFrame(loop);
   const v = $("v"); if (!S.lm || v.readyState < 2 || v.currentTime === S.last) return;
@@ -134,6 +173,7 @@ function loop() {
   const a = lm ? shoulderAngle(lm, S.side, v.videoWidth, v.videoHeight) : null;
   if (a == null) { $("ang").textContent = "—"; sendNow(null); }
   else { S.ang = S.ang == null ? a : S.ang + (a - S.ang) * .5; $("ang").textContent = String(Math.round(S.ang)); sendNow(S.ang); }
+  composeAndSend(lm, v, a == null ? null : S.ang);
   S.frames++; if (now - S.fpsAt > 1000) { S.fps = S.frames * 1000 / (now - S.fpsAt); S.frames = 0; S.fpsAt = now; setPill($("pFps"), S.fps.toFixed(0) + " fps"); }
   try { res.close(); } catch (_) {}
 }
