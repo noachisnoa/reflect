@@ -941,10 +941,17 @@ body{touch-action:manipulation}
   }
   const PSTAGE = [[0, 0], [1920, 0], [1920, 1080], [0, 1080]];
   let projHCache = { key: "", fwd: null, inv: null };
+  let projRemoteQuad = null;   // 醫師端（平板）沒有校正資料：用患者端傳來的校正四角，骨架位置才會跟投影畫面一致
   function projH() {
-    if (!PF.calib) return null;
-    const c = projConfigCached();
-    if (!c || !c.calibrated || !Array.isArray(c.quad) || c.quad.length !== 4) return null;
+    let quad = null;
+    if (dualRole === "doctor" && projRemoteQuad) quad = projRemoteQuad;
+    else {
+      if (!PF.calib) return null;
+      const c = projConfigCached();
+      if (!c || !c.calibrated || !Array.isArray(c.quad) || c.quad.length !== 4) return null;
+      quad = c.quad;
+    }
+    const c = { quad };
     const key = JSON.stringify(c.quad);
     if (projHCache.key !== key) { const fwd = solveH(c.quad, PSTAGE); projHCache = { key, fwd, inv: fwd ? invertH(fwd) : null }; }
     return projHCache.fwd ? projHCache : null;
@@ -2017,6 +2024,23 @@ body{touch-action:manipulation}
       if (minSpacing > bestSpacing) { bestSpacing = minSpacing; best = points; }
       if (minSpacing >= spacingGoal) break;
     }
+    // 手臂可達範圍很小時，上面的做法會讓蘋果擠成一團：改成直接在安全範圍內找彼此距離最遠的擺法（角度由畫面位置反推）
+    const wantSpacing = Math.min(340, Math.max(spacingGoal, (S.right - S.left) / (count + .6)));
+    if (count > 1 && bestSpacing < wantSpacing) {
+      let alt = [], altSpacing = -1;
+      for (let attempt = 0; attempt < 600; attempt++) {
+        const pts = [];
+        for (let i = 0; i < count; i++) {
+          const x = randomBetween(S.left, S.right), y = randomBetween(S.top, S.bottom);
+          pts.push({ id: `apple-${i}`, x, y, angle: Math.max(5, gameAngleAtScreenY(neutral, aspect, gain, y, x)) });
+        }
+        let m = Infinity;
+        for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) m = Math.min(m, Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y));
+        if (m > altSpacing) { altSpacing = m; alt = pts; }
+        if (m >= wantSpacing) break;
+      }
+      if (altSpacing > bestSpacing) best = alt;
+    }
     best.forEach(target => { target.hitRadius = GAME_HIT_RADIUS; });
     return best;
   }
@@ -2435,7 +2459,8 @@ body{touch-action:manipulation}
     LIVE.lastPoseAt = now;
     LIVE.pose = pose ? pose.map(point => [liveRound(point.x, 3), liveRound(point.y, 3), liveRound(point.visibility ?? point.presence ?? 1, 2)]) : null;
     LIVE.aspect = aspect;
-    liveSend({ t:"pose", a:aspect, l:LIVE.pose });
+    let q = null; try { if (dualRole === "patient" && projH()) q = projConfigCached().quad; } catch (_) {}
+    liveSend({ t:"pose", a:aspect, l:LIVE.pose, q });
   }
   function liveHostState() {
     if (!LIVE.host) return;
@@ -2566,6 +2591,7 @@ body{touch-action:manipulation}
   function liveApplyPose(m) {
     liveMonitorShow(null);
     const guest = LIVE.guest; guest.lastAt = performance.now();
+    if (m.q !== undefined) projRemoteQuad = Array.isArray(m.q) && m.q.length === 4 ? m.q : null;
     guest.pose = m.l ? m.l.map(([x, y, visibility]) => ({ x, y, visibility })) : null;
     const aspectBefore = guest.aspect;
     guest.aspect = m.a || guest.aspect;
