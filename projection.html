@@ -610,6 +610,8 @@ section#game-screen:before{display:none}
 .camera-box video,.camera-box canvas,.camera-inset canvas,.live-camera canvas{transform:none!important}
 #projSetup{position:fixed;inset:0;z-index:2147481500;background:#000}
 #projSetup.hidden{display:none}
+#projSkip{position:absolute;right:20px;top:14px;z-index:3;height:44px;padding:0 20px;border:2px solid #fff8;border-radius:22px;background:#000b;color:#fff;font:700 17px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;cursor:pointer}
+#projSkip:hover{background:#3380ebdd}
 #projSetup iframe{display:block;width:100%;height:100%;border:0;background:#000}
 #projSetupBtn{position:absolute;left:24px;bottom:24px;z-index:127;display:none;align-items:center;gap:12px;height:56px;padding:0 22px;border:2px solid rgba(51,128,235,.85);border-radius:28px;background:linear-gradient(to bottom,rgba(255,255,255,.92),rgba(207,227,255,.92));color:#000068;font:700 20px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;cursor:pointer;box-shadow:0 6px 18px #0003}
 #projSetupBtn small{font-size:15px;font-weight:500;color:#4f6178}
@@ -690,7 +692,7 @@ body{touch-action:manipulation}
 <div id="stage" aria-label="REFLECT 醫生評估介面">
   <div id="dualRoleGate" role="dialog" aria-modal="true" aria-label="選擇模擬端別"><div class="role-card"><h1 class="role-title">REFLECT 醫病雙視窗模擬</h1><i class="role-rule"></i><svg class="role-chevron" style="left:105px;top:65px" width="13" height="23" viewBox="0 0 13 23" aria-hidden="true"><path d="M0 0 L13 11.5 L0 23"/></svg><svg class="role-chevron" style="left:609px;top:65px" width="13" height="23" viewBox="0 0 13 23" aria-hidden="true"><path d="M13 0 L0 11.5 L13 23"/></svg><p class="role-note">請在第一個視窗選醫生端，第二個是視窗選患者端。兩個視窗須在同一台電腦、同一瀏覽器開啟這個檔案。</p><button id="chooseDoctor" class="role-btn doctor" type="button" style="left:118px"><i class="base"></i><i class="face"></i><span>開啟醫師端</span></button><button id="choosePatient" class="role-btn patient" type="button" style="left:381px"><i class="base"></i><i class="face"></i><span>開啟患者端</span></button></div><div id="linkMode" data-active="local" role="radiogroup" aria-label="連線方式"><i class="link-thumb" aria-hidden="true"></i><button type="button" role="radio" aria-checked="true" data-link-mode="local" class="on">同一台電腦</button><button type="button" role="radio" aria-checked="false" data-link-mode="remote">兩台電腦（房間代碼）</button></div></div>
   <div id="dualStatus" aria-live="polite">尚未連線</div>
-  <div id="projSetup" class="hidden" data-no-gesture><iframe id="projFrame" title="投影校正" allow="camera; fullscreen; autoplay"></iframe></div>
+  <div id="projSetup" class="hidden" data-no-gesture><iframe id="projFrame" title="投影校正" allow="camera; fullscreen; autoplay"></iframe><button id="projSkip" type="button" data-no-gesture>略過校正，先測試連線 →</button></div>
   <div id="projSidePhone" data-no-gesture></div>
   <button id="projFeatBtn" type="button" data-no-gesture>☰ 功能開關</button>
   <div id="projFeat" class="hidden" data-no-gesture><h3>功能開關</h3><div class="pf-list"></div><p>勾選＝開啟，改完立刻存檔，下一次啟動鏡頭時生效。</p></div>
@@ -4471,6 +4473,7 @@ body{touch-action:manipulation}
     if (event.data?.type === "reflect-setup-done" || event.data?.type === "reflect-setup-cancel") projCloseSetup();
   });
   document.getElementById("projSetupBtn").addEventListener("click", projOpenSetup);
+  document.getElementById("projSkip").addEventListener("click", projCloseSetup);   // 沒有投影機時：先不校正，遊戲會退回一般算法
   projInfo();
   // 兩端一起回到起點：結果頁按「退出重來」，不用重刷網頁（校正資料與連線都保留）
   function dualResetForNext(fromRemote) {
