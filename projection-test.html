@@ -77,7 +77,6 @@ body.wiz #bar [data-step]:not(.cur){display:none!important}
     <select id="sideSelect" data-step="2" aria-label="選擇側面鏡頭"></select>
     <button id="btnSide" data-step="2" type="button">開啟側面鏡頭</button>
     <button id="btnShadow" data-step="7" type="button">影子預測</button>
-    <button id="btnAvoid" data-step="7" type="button">避影子蘋果</button>
     <label data-step="7">影子外擴 <input id="rngMargin" type="range" min="0" max="300" step="10" value="110"><b id="marginVal">110</b> px</label>
     <button id="btnExp" data-step="3" type="button">鎖定曝光</button>
     <button id="btnCamPanel" type="button" class="on">鏡頭畫面 (C)</button>
@@ -488,9 +487,8 @@ body.wiz #bar [data-step]:not(.cur){display:none!important}
   $("btnCalib").addEventListener("click", autoCalibrate);
   $("btnQuad").addEventListener("click", () => setEdit("quad"));
   $("btnRoi").addEventListener("click", () => setEdit("roi"));
-  const syncShadowUi = () => { maskCv.style.display = cfg.shadow ? "block" : "none"; $("btnShadow").classList.toggle("on", cfg.shadow); $("btnAvoid").classList.toggle("on", cfg.avoid); };
+  const syncShadowUi = () => { maskCv.style.display = cfg.shadow ? "block" : "none"; $("btnShadow").classList.toggle("on", cfg.shadow); };
   $("btnShadow").addEventListener("click", () => { cfg.shadow = !cfg.shadow; save(); syncShadowUi(); if (cfg.shadow) msg("青色 = 預測的影子（含外擴的安全邊界）。真正的影子沒有光，青色在影子裡看不見；看得到的青色＝影子外圍的安全邊界。青色外面還有黑色露出來＝外擴不夠，請調大。"); });
-  $("btnAvoid").addEventListener("click", () => { cfg.avoid = !cfg.avoid; save(); syncShadowUi(); relocations = 0; if (cfg.avoid) msg("避影子：蘋果落在影子裡超過 0.8 秒、手還沒靠近時，會自動搬到最近的亮處；影子離開後再搬回原位。"); });
   $("rngMargin").value = cfg.margin; $("marginVal").textContent = cfg.margin; $("rngMargin").addEventListener("input", () => { cfg.margin = Number($("rngMargin").value); $("marginVal").textContent = cfg.margin; save(); });
   syncShadowUi();
   $("btnSide").addEventListener("click", () => sideStream ? stopSide() : startSide());

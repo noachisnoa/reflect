@@ -625,6 +625,8 @@ body.dual-patient.dual-waiting #projSetupBtn{display:flex}
 body.dual-patient #startGameFromIntro,body.dual-patient #replayGameIntro,body.dual-patient #skipGameIntro{display:none!important}
 #introWaitHint{display:none;position:absolute;left:0;right:0;bottom:70px;text-align:center;font:700 34px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;color:#000068;text-shadow:0 2px 10px #fff}
 body.dual-patient #gameIntroSummary:not(.hidden) #introWaitHint{display:block}
+#dualReconnect{display:none;position:absolute;left:50%;top:64px;transform:translateX(-50%);z-index:126;height:52px;padding:0 28px;border:2px solid #fff;border-radius:26px;background:linear-gradient(to bottom,#ff8a7a,#d0392b);color:#fff;font:700 20px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;cursor:pointer;box-shadow:0 8px 24px #0004}
+#dualReconnect.show{display:block}
 #projSidePhone{position:absolute;left:24px;top:24px;z-index:127;display:none;max-width:760px;padding:12px 18px;border-radius:16px;background:#ffffffe8;border:2px solid rgba(51,128,235,.6);color:#000068;font:600 18px/1.5 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;user-select:text}
 #linkNew{display:none;margin:8px auto 0;border:0;background:none;color:#4f6178;text-decoration:underline;font:500 16px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;cursor:pointer}
 #linkCard[data-view="host"] #linkNew{display:block}
@@ -695,6 +697,7 @@ body{touch-action:manipulation}
 <div id="stage" aria-label="REFLECT 醫生評估介面">
   <div id="dualRoleGate" role="dialog" aria-modal="true" aria-label="選擇模擬端別"><div class="role-card"><h1 class="role-title">REFLECT 醫病雙視窗模擬</h1><i class="role-rule"></i><svg class="role-chevron" style="left:105px;top:65px" width="13" height="23" viewBox="0 0 13 23" aria-hidden="true"><path d="M0 0 L13 11.5 L0 23"/></svg><svg class="role-chevron" style="left:609px;top:65px" width="13" height="23" viewBox="0 0 13 23" aria-hidden="true"><path d="M13 0 L0 11.5 L13 23"/></svg><p class="role-note">請在第一個視窗選醫生端，第二個是視窗選患者端。兩個視窗須在同一台電腦、同一瀏覽器開啟這個檔案。</p><button id="chooseDoctor" class="role-btn doctor" type="button" style="left:118px"><i class="base"></i><i class="face"></i><span>開啟醫師端</span></button><button id="choosePatient" class="role-btn patient" type="button" style="left:381px"><i class="base"></i><i class="face"></i><span>開啟患者端</span></button></div><div id="linkMode" data-active="local" role="radiogroup" aria-label="連線方式"><i class="link-thumb" aria-hidden="true"></i><button type="button" role="radio" aria-checked="true" data-link-mode="local" class="on">同一台電腦</button><button type="button" role="radio" aria-checked="false" data-link-mode="remote">兩台電腦（房間代碼）</button></div></div>
   <div id="dualStatus" aria-live="polite">尚未連線</div>
+  <button id="dualReconnect" type="button" data-no-gesture>↻ 連線中斷，按此重新連線</button>
   <div id="projSetup" class="hidden" data-no-gesture><iframe id="projFrame" title="投影校正" allow="camera; fullscreen; autoplay"></iframe><button id="projSkip" type="button" data-no-gesture>略過校正，先測試連線 →</button></div>
   <div id="projSidePhone" data-no-gesture></div>
   <button id="projFeatBtn" type="button" data-no-gesture>☰ 功能開關</button>
@@ -2038,7 +2041,6 @@ body{touch-action:manipulation}
     rehabGame.expectedIndex = 0;
     rehabGame.holdCandidate = null;
     rehabGame.targets = createGameTargets(rehabGame.level);
-    projPlaceOutOfShadow(rehabGame.targets);   // 投影版：出題時避開玩家身體的影子
     rehabGame.collectedIds = [];
     rehabGame.pattern = rehabGame.targets.map(target => target.id);
     for (let i = rehabGame.pattern.length - 1; i > 0; i--) {
@@ -3223,7 +3225,6 @@ body{touch-action:manipulation}
             annPatientRender(pose, aspect);
             if (pretestSession?.state === "game") {
               drawPose(document.getElementById("gamePoseStage"), pose, null, point => gamePosePoint(point, aspect));
-              projShadowTrack(pose, performance.now());
               processGamePose(pose, performance.now(), aspect);
             } else {
               drawStagePose(stageCanvas, pose, bodyMask, aspect);
@@ -4379,6 +4380,9 @@ body{touch-action:manipulation}
       return;
     }
     if (message.type === "results:ready" && dualRole === "doctor") {
+      const rid = [data.patientLabel, data.record?.id || data.session?.id || data.session?.startedAt || "", data.completedRounds, data.elapsedSeconds, data.mistakes].join("|");
+      if (resultsOpen() && rid === PRES.doctorId) { dualSend("results:shown"); return; }   // 已經顯示過同一份結果：只回覆收到
+      PRES.doctorId = rid;
       liveMonitorHide(null);
       dualHideWait();
       dualRemoteResults = true;
@@ -4410,7 +4414,20 @@ body{touch-action:manipulation}
       return;
     }
     if (message.type === "results:shown" && dualRole === "patient") {
-      dualHideWait();
+      dualHideWait(); PRES.ackReady = true;
+      return;
+    }
+    if (message.type === "captures:shown" && dualRole === "patient") { PRES.ackCaps = true; return; }
+    if (message.type === "results:request" && dualRole === "patient") {
+      if (dualLastResultsPayload && resultsOpen()) projSendResults(dualLastResultsPayload, false);
+      return;
+    }
+    if (message.type === "results:captures" && dualRole === "doctor") {
+      if (!resultsOpen()) return;
+      savedCaptures = Array.isArray(data.captures) ? data.captures.slice(0, MAX_ISSUE_CAPTURES) : [];
+      selectedSnapshotId = savedCaptures[0]?.id || "blank";
+      renderSnapshots(); requestAnimationFrame(resizeAnnotationCanvas);
+      dualSend("captures:shown");
       return;
     }
     if (message.type === "result:detail" && resultsOpen()) {
@@ -4505,7 +4522,7 @@ body{touch-action:manipulation}
     });
   })();
 
-  // ===== 投影版：站位框篩選、影子預測與蘋果避影子、側面鏡頭角度 =====
+  // ===== 投影版：站位框篩選、影子預測與側面鏡頭角度 =====
   const pvis = p => p ? (p.visibility ?? p.presence ?? 0) : 0;
   const PPICK = { c: null, t: 0 };
   function projBodyCenter(lm) {
@@ -4528,51 +4545,6 @@ body{touch-action:manipulation}
     });
     if (!best) { PPICK.c = null; return { pose: undefined, index: 0 }; }
     PPICK.c = best.c; PPICK.t = now; return best;
-  }
-
-  // 蘋果出題避影子：出題當下，玩家通常站著不太動，蘋果直接出在他「身體」影子的範圍外，出現後就固定不動。
-  // 影子 = 相機看到的人形輪廓（軀幹、頭、腿，不含手臂）換到牆上，再往外加一圈安全邊界（校正頁的「影子外擴」）。
-  // 保留最近 1.5 秒的影子一起避開，這樣出題那一刻稍微晃動也沒關係。
-  const SHA = { cv: null, g: null, ring: [], t: 0, MS: 4, MW: 480, MH: 270 };
-  function projShadowTrack(lm, now) {
-    if (!PROJECTION || !lm || !projH() || now - SHA.t < 120) return;
-    SHA.t = now;
-    if (!SHA.cv) { SHA.cv = document.createElement("canvas"); SHA.cv.width = SHA.MW; SHA.cv.height = SHA.MH; SHA.g = SHA.cv.getContext("2d", { willReadFrequently: true }); }
-    const g = SHA.g; g.clearRect(0, 0, SHA.MW, SHA.MH);
-    const ok = i => pvis(lm[i]) > .25, P = i => { const q = projToStage(lm[i].x, lm[i].y); return [q.x, q.y]; };
-    if (!(ok(11) && ok(12))) return;
-    const cfg = projConfigCached(), m = Number(cfg?.margin) || 110;
-    const s1 = P(11), s2 = P(12), SW = Math.max(40, Math.hypot(s1[0] - s2[0], s1[1] - s2[1]));
-    g.save(); g.scale(1 / SHA.MS, 1 / SHA.MS); g.fillStyle = g.strokeStyle = "#000"; g.lineCap = g.lineJoin = "round";
-    const poly = ok(23) && ok(24) ? [s1, s2, P(24), P(23)] : [s1, s2, [s2[0], 1080 + 300], [s1[0], 1080 + 300]];
-    g.lineWidth = 2 * m; g.beginPath(); poly.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill(); g.stroke();
-    const chain = (ids, w) => { const pts = ids.filter(ok).map(P); if (pts.length < 2) return; g.lineWidth = w; g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke(); };
-    if (ok(23) && ok(24)) { chain([23, 25, 27], .55 * SW + 2 * m); chain([24, 26, 28], .55 * SW + 2 * m); }
-    if (ok(0)) { const h = P(0), c = [(s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2]; g.lineWidth = .5 * SW + 2 * m; g.beginPath(); g.moveTo(c[0], c[1]); g.lineTo(h[0], h[1]); g.stroke(); g.beginPath(); g.arc(h[0], h[1], .3 * SW + m, 0, 7); g.fill(); }
-    g.restore();
-    const d = g.getImageData(0, 0, SHA.MW, SHA.MH).data, al = new Uint8Array(SHA.MW * SHA.MH);
-    for (let k = 0; k < al.length; k++) al[k] = d[k * 4 + 3] > 25 ? 1 : 0;
-    SHA.ring.push({ t: now, al }); while (SHA.ring.length > 12) SHA.ring.shift();
-  }
-  function shadowAt(x, y) {
-    const now = performance.now(), ix = x / SHA.MS | 0, iy = y / SHA.MS | 0;
-    if (ix < 0 || iy < 0 || ix >= SHA.MW || iy >= SHA.MH) return false;
-    return SHA.ring.some(e => now - e.t < 1500 && e.al[iy * SHA.MW + ix]);
-  }
-  const spotShaded = (x, y, r = 100) => { if (shadowAt(x, y)) return true; for (let a = 0; a < 8; a++) if (shadowAt(x + Math.cos(a * .7854) * r, y + Math.sin(a * .7854) * r)) return true; return false; };
-  // 出題時呼叫：被影子蓋到的蘋果，改放到最近的亮處（還要和其他蘋果隔開）。放好後整關不再移動。
-  function projPlaceOutOfShadow(targets) {
-    if (!PROJECTION || !projH() || !SHA.ring.length) return;
-    const far = (t, x, y) => targets.every(o => o === t || Math.hypot(o.x - x, o.y - y) >= 260);
-    for (const t of targets) {
-      if (!spotShaded(t.x, t.y)) continue;
-      let best = null, bd = Infinity;
-      for (let y = GAME_SAFE.top; y <= GAME_SAFE.bottom; y += 70) for (let x = GAME_SAFE.left; x <= GAME_SAFE.right; x += 70) {
-        if (spotShaded(x, y) || !far(t, x, y)) continue;
-        const d = Math.hypot(x - t.x, y - t.y); if (d < bd) { bd = d; best = [x, y]; }
-      }
-      if (best) { t.x = best[0]; t.y = best[1]; }
-    }
   }
 
   // 側面鏡頭：只看患側的 肩—肘—髖，算「上臂和身體往下的方向」夾角（0°＝手垂下，90°＝平舉）
@@ -4673,6 +4645,52 @@ body{touch-action:manipulation}
     if (btn.dataset.arm !== "1") { btn.dataset.arm = "1"; btn.dataset.label = btn.textContent; btn.textContent = "再按一次確認：換新代碼，所有裝置要重新連線"; setTimeout(() => { btn.dataset.arm = ""; if (btn.isConnected && btn.dataset.label) btn.textContent = btn.dataset.label; }, 4000); return; }
     linkResetCode();
   });
+
+  // ===== 連線健康檢查、結果頁補送、手動重連 =====
+  const PRES = { ackReady: false, ackCaps: false, tries: 0, timer: 0, doctorId: "" };
+  // 結果分兩段送：先送不含截圖的數據（很小，醫師端馬上能進結果頁），再送截圖。收到回覆前每 3 秒補送一次。
+  function projSendResults(payload, fresh) {
+    if (fresh) { PRES.ackReady = false; PRES.ackCaps = false; PRES.tries = 0; }
+    const caps = Array.isArray(payload.captures) ? payload.captures : [];
+    const send = () => {
+      if (!PRES.ackReady) dualSend("results:ready", Object.assign({}, payload, { captures: [], capCount: caps.length }));
+      if (caps.length && !PRES.ackCaps) dualSend("results:captures", { captures: caps });
+    };
+    send();
+    clearInterval(PRES.timer);
+    PRES.timer = setInterval(() => {
+      if (!resultsOpen() || (PRES.ackReady && (PRES.ackCaps || !caps.length)) || ++PRES.tries > 15) { clearInterval(PRES.timer); return; }
+      send();
+    }, 3000);
+  }
+  // 每 2 秒互傳心跳；超過 7 秒沒收到任何東西，就當成連線已死（有時畫面看起來連著其實已經不通）
+  setInterval(() => {
+    if (!LINK.remote || !LINK.open || !LINK.conn) return;
+    try { LINK.conn.send({ hb: 1 }); } catch (_) {}
+  }, 2000);
+  setInterval(() => {
+    if (!LINK.remote || !LINK.open || !LINK.conn || !LINK.lastRx) return;
+    if (performance.now() - LINK.lastRx < 7000) return;
+    const conn = LINK.conn;
+    try { conn.close(); } catch (_) {}
+    linkClosed(conn);   // 醫師端會自動排重連；患者端留在原地等
+  }, 1500);
+  function linkReconnectNow() {
+    if (dualRole !== "doctor" || !LINK.code) return;
+    clearTimeout(LINK.timers.retry); clearTimeout(LINK.timers.join);
+    try { LINK.conn?.close(); } catch (_) {}
+    LINK.conn = null; LINK.open = false; dualSetStatus(false);
+    linkJoin(LINK.code);
+  }
+  (() => {
+    const btn = document.getElementById("dualReconnect"); if (!btn) return;
+    setInterval(() => {
+      const stale = LIVE.guest.visible && performance.now() - LIVE.guest.lastAt > 4000;
+      const show = dualRole === "doctor" && LINK.remote && LINK.wasOpen && (!LINK.open || stale);
+      btn.classList.toggle("show", !!show);
+    }, 700);
+    btn.addEventListener("click", () => { btn.classList.remove("show"); linkReconnectNow(); });
+  })();
   // 功能開關面板
   (() => {
     const btn = document.getElementById("projFeatBtn"), box = document.getElementById("projFeat");
@@ -5008,7 +5026,7 @@ body{touch-action:manipulation}
     if (old && old !== conn) { LINK.conn = null; LINK.open = false; try { old.close(); } catch (_) {} }
     LINK.conn = conn;
     conn.on("open", () => linkOpened(conn));
-    conn.on("data", data => { if (LINK.conn === conn) linkReceive(data); });
+    conn.on("data", data => { if (LINK.conn !== conn) return; LINK.lastRx = performance.now(); if (data && data.hb) return; linkReceive(data); });
     conn.on("close", () => linkClosed(conn));
     conn.on("error", () => linkClosed(conn));
   }
@@ -5016,12 +5034,13 @@ body{touch-action:manipulation}
     if (LINK.conn !== conn) return;
     clearTimeout(LINK.timers.join); clearTimeout(LINK.timers.retry);
     const resumed = LINK.wasOpen;
-    LINK.open = true; LINK.wasOpen = true;
+    LINK.open = true; LINK.wasOpen = true; LINK.lastRx = performance.now();
     if (LINK.role === "doctor" && LINK.code) linkStore(LINK_STORE_DOC, LINK.code);
     linkHide();
     dualSetStatus(true);
     dualSend("role:ready");
     if (resumed) linkResync();
+    if (LINK.role === "doctor" && resumed) dualSend("results:request");
   }
   function linkClosed(conn) {
     if (LINK.conn !== conn) return;
@@ -5036,7 +5055,7 @@ body{touch-action:manipulation}
       LIVE.lastState = "";
       liveSend({ t: "start", name: nameInput.value.trim() || patients[selected]?.name || "患者", side: pretestSession?.side || document.querySelector('input[name="side"]:checked')?.value || patients[selected]?.side || "" });
     }
-    if (dualLastResultsPayload && resultsOpen()) dualSend("results:ready", dualLastResultsPayload);
+    if (dualLastResultsPayload && resultsOpen()) projSendResults(dualLastResultsPayload, false);
   }
   document.querySelectorAll("#linkMode button").forEach(button => button.addEventListener("click", () => {
     LINK.wantRemote = button.dataset.linkMode === "remote";
@@ -5098,7 +5117,7 @@ body{touch-action:manipulation}
     payload.sideAngle = projSideSummary() || (SIDE.max > 0 ? { angle: Math.round(SIDE.max) } : null);
     dualApplyResultData(payload);
     dualLastResultsPayload = payload;
-    dualSend("results:ready", payload);
+    projSendResults(payload, true);
   };
   const originalRenderSnapshots = renderSnapshots;
   renderSnapshots = function() {
