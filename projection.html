@@ -623,6 +623,9 @@ body.dual-patient.dual-waiting #projSetupBtn{display:flex}
 body.dual-patient #startGameFromIntro,body.dual-patient #replayGameIntro,body.dual-patient #skipGameIntro{display:none!important}
 #introWaitHint{display:none;position:absolute;left:0;right:0;bottom:70px;text-align:center;font:700 34px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;color:#000068;text-shadow:0 2px 10px #fff}
 body.dual-patient #gameIntroSummary:not(.hidden) #introWaitHint{display:block}
+#projSidePhone{position:absolute;left:24px;top:24px;z-index:127;display:none;max-width:760px;padding:12px 18px;border-radius:16px;background:#ffffffe8;border:2px solid rgba(51,128,235,.6);color:#000068;font:600 18px/1.5 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;user-select:text}
+#projSidePhone span{font-weight:400;font-size:15px;color:#33415c;word-break:break-all}
+body.dual-patient.dual-waiting #projSidePhone[data-on="1"]{display:block}
 #projFeatBtn{position:absolute;left:24px;bottom:96px;z-index:127;display:none;height:48px;padding:0 20px;border:2px solid rgba(51,128,235,.85);border-radius:24px;background:#ffffffe8;color:#000068;font:700 18px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;cursor:pointer;box-shadow:0 6px 18px #0003}
 body.dual-patient.dual-waiting #projFeatBtn{display:block}
 #projFeat{position:absolute;left:24px;bottom:156px;z-index:128;width:560px;padding:22px 24px;border-radius:22px;border:2px solid #fff;background:#fffffff2;box-shadow:0 16px 50px #23446644;color:#071568}
@@ -688,6 +691,7 @@ body{touch-action:manipulation}
   <div id="dualRoleGate" role="dialog" aria-modal="true" aria-label="選擇模擬端別"><div class="role-card"><h1 class="role-title">REFLECT 醫病雙視窗模擬</h1><i class="role-rule"></i><svg class="role-chevron" style="left:105px;top:65px" width="13" height="23" viewBox="0 0 13 23" aria-hidden="true"><path d="M0 0 L13 11.5 L0 23"/></svg><svg class="role-chevron" style="left:609px;top:65px" width="13" height="23" viewBox="0 0 13 23" aria-hidden="true"><path d="M13 0 L0 11.5 L13 23"/></svg><p class="role-note">請在第一個視窗選醫生端，第二個是視窗選患者端。兩個視窗須在同一台電腦、同一瀏覽器開啟這個檔案。</p><button id="chooseDoctor" class="role-btn doctor" type="button" style="left:118px"><i class="base"></i><i class="face"></i><span>開啟醫師端</span></button><button id="choosePatient" class="role-btn patient" type="button" style="left:381px"><i class="base"></i><i class="face"></i><span>開啟患者端</span></button></div><div id="linkMode" data-active="local" role="radiogroup" aria-label="連線方式"><i class="link-thumb" aria-hidden="true"></i><button type="button" role="radio" aria-checked="true" data-link-mode="local" class="on">同一台電腦</button><button type="button" role="radio" aria-checked="false" data-link-mode="remote">兩台電腦（房間代碼）</button></div></div>
   <div id="dualStatus" aria-live="polite">尚未連線</div>
   <div id="projSetup" class="hidden" data-no-gesture><iframe id="projFrame" title="投影校正" allow="camera; fullscreen; autoplay"></iframe></div>
+  <div id="projSidePhone" data-no-gesture></div>
   <button id="projFeatBtn" type="button" data-no-gesture>☰ 功能開關</button>
   <div id="projFeat" class="hidden" data-no-gesture><h3>功能開關</h3><div class="pf-list"></div><p>勾選＝開啟，改完立刻存檔，下一次啟動鏡頭時生效。</p></div>
   <button id="projSetupBtn" type="button" data-no-gesture>⚙ 投影設定／重新校正<small id="projSetupInfo"></small></button>
@@ -4573,7 +4577,8 @@ body{touch-action:manipulation}
   async function projSideStart() {
     projSideStop(); SIDE.max = 0; SIDE.cur = null; SIDE.frames = 0;
     const cfg = projConfigCached(); const token = ++SIDE.token;
-    if (!PROJECTION || !PF.side || !cfg?.sideDeviceId) return;
+    projSideSendCfg();
+    if (!PROJECTION || !PF.side || phoneActive() || !cfg?.sideDeviceId) return;   // 手機已連上就不用開電腦的側面鏡頭
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cfg.sideDeviceId }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
       if (token !== SIDE.token) { stream.getTracks().forEach(t => t.stop()); return; }
@@ -4609,7 +4614,7 @@ body{touch-action:manipulation}
     try { SIDE.lm?.close(); } catch (_) {} SIDE.lm = null;
     try { SIDE.stream?.getTracks().forEach(t => t.stop()); } catch (_) {} SIDE.stream = null; SIDE.video = null;
   }
-  const projSideSummary = () => (PROJECTION && PF.side && projConfigCached()?.sideDeviceId) ? { angle: SIDE.max > 0 && SIDE.frames > 3 ? Math.round(SIDE.max) : null } : null;
+  const projSideSummary = () => (PROJECTION && PF.side && (projConfigCached()?.sideDeviceId || SIDEPEER.last > 0)) ? { angle: SIDE.max > 0 && SIDE.frames > 3 ? Math.round(SIDE.max) : null } : null;
   function projShowSide(info) {
     const el = document.getElementById("resultSidePill"); if (!el) return;
     if (!info) { el.classList.add("hidden"); return; }
@@ -4617,6 +4622,48 @@ body{touch-action:manipulation}
     el.classList.remove("hidden");
   }
 
+
+  // ===== 手機側面鏡頭：手機開 side.html 輸入房間代碼，自己算角度，只把數字傳過來 =====
+  const SIDEPEER = { peer: null, conn: null, last: 0, retry: 0 };
+  const phoneActive = () => !!(SIDEPEER.conn && SIDEPEER.conn.open);
+  function projSideSendCfg() {
+    if (!phoneActive()) return;
+    try { SIDEPEER.conn.send({ t: "cfg", side: pretestSession?.side || patients[selected]?.side || "右側" }); } catch (_) {}
+  }
+  function projSideFromPhone(m) {
+    if (!m || m.t !== "ang") return;
+    SIDEPEER.last = performance.now();
+    if (!PF.side || m.a == null || !isFinite(m.a)) return;
+    SIDE.cur = SIDE.cur == null ? m.a : SIDE.cur + (m.a - SIDE.cur) * .5; SIDE.frames++;
+    if (SIDE.frames > 3 && rehabGame && ["player", "showing", "between"].includes(rehabGame.phase)) SIDE.max = Math.max(SIDE.max, SIDE.cur);
+  }
+  function projSidePeerEnsure() {
+    if (!PROJECTION || !LINK.remote || LINK.role !== "patient" || !LINK.code || SIDEPEER.peer || performance.now() < SIDEPEER.retry) return;
+    try {
+      const peer = new Peer("reflect-side-" + LINK.code, linkPeerOptions()); SIDEPEER.peer = peer;
+      peer.on("connection", conn => {
+        const old = SIDEPEER.conn; if (old && old !== conn) { try { old.close(); } catch (_) {} }
+        SIDEPEER.conn = conn;
+        conn.on("open", () => projSideSendCfg());
+        conn.on("data", projSideFromPhone);
+        conn.on("close", () => { if (SIDEPEER.conn === conn) SIDEPEER.conn = null; });
+        conn.on("error", () => {});
+      });
+      peer.on("disconnected", () => setTimeout(() => { try { if (SIDEPEER.peer === peer && !peer.destroyed) peer.reconnect(); } catch (_) {} }, 1500));
+      peer.on("error", error => { if (SIDEPEER.peer !== peer) return; try { peer.destroy(); } catch (_) {} SIDEPEER.peer = null; SIDEPEER.retry = performance.now() + (error.type === "unavailable-id" ? 8000 : 4000); });
+    } catch (_) { SIDEPEER.peer = null; SIDEPEER.retry = performance.now() + 5000; }
+  }
+  setInterval(() => {
+    projSidePeerEnsure();
+    const el = document.getElementById("projSidePhone"); if (!el) return;
+    if (PROJECTION && LINK.remote && LINK.role === "patient" && LINK.code) {
+      const url = new URL("side.html?code=" + LINK.code, location.href).href;
+      const state = phoneActive() ? (performance.now() - SIDEPEER.last < 2000 ? "已連線・有資料" : "已連線・等手機開鏡頭") : "未連線";
+      el.innerHTML = "<b>手機側面鏡頭</b>　" + state + "<br><span>房間代碼 " + LINK.code + "　手機開啟：" + url + "</span>";
+      el.dataset.on = "1";
+    } else el.dataset.on = "";
+    projSideSendCfg();
+  }, 1500);
   // 功能開關面板
   (() => {
     const btn = document.getElementById("projFeatBtn"), box = document.getElementById("projFeat");
