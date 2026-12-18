@@ -4841,7 +4841,7 @@ body{touch-action:manipulation}
       if (!cat || gestureUserHand(cat.categoryName) !== want) return;
       if ((cat.score ?? 1) > best) { best = cat.score ?? 1; pick = i; }
     });
-    if (pick < 0 && PROJECTION && PF.palm && (result?.landmarks || []).length === 1) pick = 0;   // 從背面看左右標籤常判錯：只看到一隻手就直接用
+    if (pick < 0 && PROJECTION && PF.palm && (result?.landmarks || []).length >= 1) pick = 0;   // 從背面看左右標籤常判錯：只看到一隻手就直接用
     if (pick < 0) {
       if (GESTURE.pos && now - GESTURE.lastSeen > 250) { gestureHide(); gestureState("on"); }
       return;
