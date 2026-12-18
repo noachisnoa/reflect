@@ -927,10 +927,11 @@ body{touch-action:manipulation}
     ["calib", "校正換算", "骨架、手、蘋果位置用校正資料對到投影牆（關＝只用整張鏡頭畫面）"],
     ["stable", "手腕穩定", "手交叉被身體擋住時沿用上一個位置、修正左右手互換、位置平滑"],
     ["roi", "站位框篩選", "只認站位框裡的人，框外的人不算玩家"],
+    ["palm", "手勢游標（手掌停留）", "選單用手掌中心當游標、對到投影位置，手停在按鈕上約 1.2 秒就點擊，不用比食指（關＝舊的食指姿勢）"],
     ["smooth", "骨架防抖", "靜止時把抖動壓掉，手快速移動時不延遲（One Euro 濾波）；另外手短暫晃出蘋果範圍不會讓進度歸零"],
     ["side", "側面鏡頭角度", "用側面鏡頭估算最大肩屈曲角度，顯示在結果頁"]
   ];
-  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true };
+  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true };
   try { Object.assign(PF, JSON.parse(localStorage.getItem(PF_KEY) || "{}")); } catch (_) {}
   try { const off = new URLSearchParams(location.search).get("off"); if (off) off.split(",").forEach(k => { if (k in PF) PF[k] = false; }); } catch (_) {}
   const pfSave = () => { try { localStorage.setItem(PF_KEY, JSON.stringify(PF)); } catch (_) {} };
@@ -4784,6 +4785,14 @@ body{touch-action:manipulation}
     return curled >= 2;
   }
   function gestureToClient(point) {
+    if (PROJECTION && PF.palm) {
+      const q = projToStage(point.x, point.y);
+      if (q) {
+        const nx = Math.max(0, Math.min(1, q.x / 1920)), ny = Math.max(0, Math.min(1, q.y / 1080));
+        const rect = document.getElementById("stage").getBoundingClientRect();
+        return { x: rect.left + nx * rect.width, y: rect.top + ny * rect.height, stageX: nx * 1920, stageY: ny * 1080 };
+      }
+    }
     const m = GESTURE.MARGIN, span = 1 - 2 * m;
     const nx = Math.max(0, Math.min(1, (mx(point.x) - m) / span));   // 手往右 → 游標往右
     const ny = Math.max(0, Math.min(1, (point.y - m) / span));
@@ -4832,19 +4841,22 @@ body{touch-action:manipulation}
       if (!cat || gestureUserHand(cat.categoryName) !== want) return;
       if ((cat.score ?? 1) > best) { best = cat.score ?? 1; pick = i; }
     });
+    if (pick < 0 && PROJECTION && PF.palm && (result?.landmarks || []).length === 1) pick = 0;   // 從背面看左右標籤常判錯：只看到一隻手就直接用
     if (pick < 0) {
       if (GESTURE.pos && now - GESTURE.lastSeen > 250) { gestureHide(); gestureState("on"); }
       return;
     }
     GESTURE.lastSeen = now;
-    const tip = result.landmarks[pick][8];
+    const L = result.landmarks[pick], palmMode = PROJECTION && PF.palm;
+    const tip = palmMode ? { x: (L[0].x + L[5].x + L[9].x + L[13].x + L[17].x) / 5, y: (L[0].y + L[5].y + L[9].y + L[13].y + L[17].y) / 5 } : L[8];
     const raw = gestureToClient(tip);
     const prev = GESTURE.pos;
     const jump = prev ? Math.hypot(raw.x - prev.x, raw.y - prev.y) : 0;
     const alpha = !prev ? 1 : jump < 5 ? .16 : jump < 25 ? .34 : .62;
     GESTURE.pos = prev ? { x: prev.x + (raw.x - prev.x) * alpha, y: prev.y + (raw.y - prev.y) * alpha } : { x: raw.x, y: raw.y };
     // 姿勢去抖：連續 3 幀符合才算「比食指」，連續 4 幀不符合才放掉
-    if (gestureIsPointing(result.worldLandmarks?.[pick])) { GESTURE.pointVotes++; GESTURE.lostVotes = 0; if (GESTURE.pointVotes >= 3) GESTURE.pointing = true; }
+    if (palmMode) { GESTURE.pointing = true; GESTURE.pointVotes = 3; GESTURE.lostVotes = 0; }
+    else if (gestureIsPointing(result.worldLandmarks?.[pick])) { GESTURE.pointVotes++; GESTURE.lostVotes = 0; if (GESTURE.pointVotes >= 3) GESTURE.pointing = true; }
     else { GESTURE.lostVotes++; GESTURE.pointVotes = 0; if (GESTURE.lostVotes >= 4) GESTURE.pointing = false; }
     cursor.style.transform = `translate(${GESTURE.pos.x}px,${GESTURE.pos.y}px)`;
     cursor.classList.add("on"); cursor.classList.toggle("point", GESTURE.pointing);
@@ -4861,7 +4873,7 @@ body{touch-action:manipulation}
       return;
     }
     if (hit !== GESTURE.target) { gestureClearTarget(); GESTURE.target = hit; GESTURE.dwellSince = now; hit.classList.add("g-hover"); }
-    const progress = Math.min(100, (now - GESTURE.dwellSince) / GESTURE.DWELL_MS * 100);
+    const progress = Math.min(100, (now - GESTURE.dwellSince) / (palmMode ? 1200 : GESTURE.DWELL_MS) * 100);
     cursor.style.setProperty("--p", progress.toFixed(1));
     if (progress >= 100) {
       const el = GESTURE.target;
@@ -4880,13 +4892,13 @@ body{touch-action:manipulation}
       if (!GESTURE.landmarker) {
         const { FilesetResolver, HandLandmarker } = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.1.1/vision_bundle.mjs");
         const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.1.1/wasm");
-        const options = { baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate: "GPU" }, runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 };
+        const options = { baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate: "GPU" }, runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: (PROJECTION && PF.palm) ? .35 : .5, minHandPresenceConfidence: (PROJECTION && PF.palm) ? .35 : .5, minTrackingConfidence: .5 };
         try { GESTURE.landmarker = await HandLandmarker.createFromOptions(files, options); }
         catch (_) { options.baseOptions.delegate = "CPU"; GESTURE.landmarker = await HandLandmarker.createFromOptions(files, options); }
       }
       if (token !== GESTURE.token) return;
       if (!GESTURE.stream) {
-        GESTURE.stream = await projGetCamera({ width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" });
+        GESTURE.stream = await projGetCamera(PROJECTION && PF.palm ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" } : { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" });
       }
       if (token !== GESTURE.token) { gestureStop(); return; }
       if (!GESTURE.video) {
