@@ -623,6 +623,17 @@ body.dual-patient.dual-waiting #projSetupBtn{display:flex}
 body.dual-patient #startGameFromIntro,body.dual-patient #replayGameIntro,body.dual-patient #skipGameIntro{display:none!important}
 #introWaitHint{display:none;position:absolute;left:0;right:0;bottom:70px;text-align:center;font:700 34px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;color:#000068;text-shadow:0 2px 10px #fff}
 body.dual-patient #gameIntroSummary:not(.hidden) #introWaitHint{display:block}
+#projFeatBtn{position:absolute;left:24px;bottom:96px;z-index:127;display:none;height:48px;padding:0 20px;border:2px solid rgba(51,128,235,.85);border-radius:24px;background:#ffffffe8;color:#000068;font:700 18px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;cursor:pointer;box-shadow:0 6px 18px #0003}
+body.dual-patient.dual-waiting #projFeatBtn{display:block}
+#projFeat{position:absolute;left:24px;bottom:156px;z-index:128;width:560px;padding:22px 24px;border-radius:22px;border:2px solid #fff;background:#fffffff2;box-shadow:0 16px 50px #23446644;color:#071568}
+#projFeat.hidden{display:none}
+#projFeat h3{margin:0 0 12px;font-size:24px}
+#projFeat label{display:flex;gap:12px;align-items:flex-start;padding:8px 0;font-size:18px;cursor:pointer}
+#projFeat input{width:22px;height:22px;margin-top:3px;flex:none}
+#projFeat small{display:block;margin-top:3px;font-size:14px;font-weight:400;color:#4f6178;line-height:1.4}
+#projFeat p{margin:10px 0 0;font-size:14px;color:#4f6178}
+#resultSidePill{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:5;padding:8px 20px;border-radius:20px;background:#ffffffd9;border:1px solid rgba(51,128,235,.5);color:#000068;font:600 18px/1.2 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif}
+#resultSidePill.hidden{display:none}
 #exitRestart{display:none;position:absolute;left:78px;top:10px;z-index:5;height:46px;padding:0 26px;border:2px solid rgba(51,128,235,.9);border-radius:23px;background:linear-gradient(to bottom,rgba(255,255,255,.95),rgba(143,198,255,.92));color:#000068;font:700 20px/1 "42dot Sans","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;cursor:pointer;box-shadow:0 6px 18px #0003}
 #exitRestart.confirm{color:#fff;background:linear-gradient(to bottom,#ff8a7a,#d0392b);border-color:#a5271b}
 body.dual-mode #exitRestart{display:block}
@@ -677,6 +688,8 @@ body{touch-action:manipulation}
   <div id="dualRoleGate" role="dialog" aria-modal="true" aria-label="選擇模擬端別"><div class="role-card"><h1 class="role-title">REFLECT 醫病雙視窗模擬</h1><i class="role-rule"></i><svg class="role-chevron" style="left:105px;top:65px" width="13" height="23" viewBox="0 0 13 23" aria-hidden="true"><path d="M0 0 L13 11.5 L0 23"/></svg><svg class="role-chevron" style="left:609px;top:65px" width="13" height="23" viewBox="0 0 13 23" aria-hidden="true"><path d="M13 0 L0 11.5 L13 23"/></svg><p class="role-note">請在第一個視窗選醫生端，第二個是視窗選患者端。兩個視窗須在同一台電腦、同一瀏覽器開啟這個檔案。</p><button id="chooseDoctor" class="role-btn doctor" type="button" style="left:118px"><i class="base"></i><i class="face"></i><span>開啟醫師端</span></button><button id="choosePatient" class="role-btn patient" type="button" style="left:381px"><i class="base"></i><i class="face"></i><span>開啟患者端</span></button></div><div id="linkMode" data-active="local" role="radiogroup" aria-label="連線方式"><i class="link-thumb" aria-hidden="true"></i><button type="button" role="radio" aria-checked="true" data-link-mode="local" class="on">同一台電腦</button><button type="button" role="radio" aria-checked="false" data-link-mode="remote">兩台電腦（房間代碼）</button></div></div>
   <div id="dualStatus" aria-live="polite">尚未連線</div>
   <div id="projSetup" class="hidden" data-no-gesture><iframe id="projFrame" title="投影校正" allow="camera; fullscreen; autoplay"></iframe></div>
+  <button id="projFeatBtn" type="button" data-no-gesture>☰ 功能開關</button>
+  <div id="projFeat" class="hidden" data-no-gesture><h3>功能開關</h3><div class="pf-list"></div><p>勾選＝開啟，改完立刻存檔，下一次啟動鏡頭時生效。</p></div>
   <button id="projSetupBtn" type="button" data-no-gesture>⚙ 投影設定／重新校正<small id="projSetupInfo"></small></button>
   <div id="dualWait" class="hidden" role="status"><div class="dual-wait-card"><h2 id="dualWaitTitle">等待另一端連線</h2><p id="dualWaitText">請確認另一個視窗已選擇相對應的角色。</p><div id="dualWaitActions"><button id="dualReplayIntro" type="button" data-no-gesture>重播說明</button><button id="dualStartGame" class="go" type="button" data-no-gesture>開始遊戲</button></div></div></div>
   <div id="dualLink" class="hidden" role="dialog" aria-modal="true" aria-labelledby="linkTitle"><div class="lk-card" id="linkCard" data-view="host"><h2 id="linkTitle" class="lk-title">房間代碼</h2><p id="linkText" class="lk-sub"></p><div id="linkCode" class="lk-code hidden" aria-live="polite"></div><form id="linkJoin" class="lk-join hidden" autocomplete="off"><div class="lk-field"><input id="linkInput" maxlength="5" inputmode="latin" autocapitalize="characters" spellcheck="false" placeholder="輸入房間代碼" aria-label="房間代碼"></div><button id="linkGo" class="lk-btn green lk-go" type="submit"><i class="base"></i><i class="face"></i><span>連線</span></button></form><p id="linkNote" class="lk-note" role="status"></p><button id="linkRetry" class="lk-btn lk-retry hidden" type="button"><i class="base"></i><i class="face"></i><span>重試</span></button><button id="linkBack" class="lk-btn lk-back" type="button"><i class="base"></i><i class="face"></i><span>返回</span></button></div></div>
@@ -799,6 +812,7 @@ body{touch-action:manipulation}
   <section id="results-screen" class="hidden" aria-label="復健結果">
     <div class="results-head"><div><span class="result-kicker">SESSION　／　療程紀錄</span><strong id="resultPatientTitle">王小明</strong></div><div class="head-actions"><button class="clear-records" id="clearRecordsResults" type="button">清除這位患者的紀錄</button><button class="result-close" id="closeResults" type="button" aria-label="返回患者資料">×</button></div></div>
     <button id="exitRestart" type="button" data-no-gesture>退出重來</button>
+    <div id="resultSidePill" class="hidden"></div>
     <main class="results-layout">
       <aside class="result-summary" id="resultOverview">
         <button class="result-card" data-detail="angle"><span class="result-eyebrow">01　／　動作角度</span><b>活動角度</b><strong id="angleMetric">124°</strong><span id="angleSummary">肩關節前舉・較上次進步 12°</span><small>本次活動角度</small></button>
@@ -895,10 +909,30 @@ body{touch-action:manipulation}
     if (Math.abs(det) < 1e-12) return null;
     return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, -(a * f - c * d) / det, C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
   }
+  // ===== 功能開關（現場覺得哪個不順就關掉，存在這台瀏覽器）=====
+  const PF_KEY = "reflect-projection-features";
+  const PF_LABELS = [
+    ["calib", "校正換算", "骨架、手、蘋果位置用校正資料對到投影牆（關＝只用整張鏡頭畫面）"],
+    ["stable", "手腕穩定", "手交叉被身體擋住時沿用上一個位置、修正左右手互換、位置平滑"],
+    ["roi", "站位框篩選", "只認站位框裡的人，框外的人不算玩家"],
+    ["avoid", "蘋果避影子", "蘋果被影子蓋住超過 0.8 秒就換到亮處，亮了再回原位"],
+    ["side", "側面鏡頭角度", "用側面鏡頭估算最大肩屈曲角度，顯示在結果頁"]
+  ];
+  const PF = { calib: true, stable: true, roi: true, avoid: true, side: true };
+  try { Object.assign(PF, JSON.parse(localStorage.getItem(PF_KEY) || "{}")); } catch (_) {}
+  try { const off = new URLSearchParams(location.search).get("off"); if (off) off.split(",").forEach(k => { if (k in PF) PF[k] = false; }); } catch (_) {}
+  const pfSave = () => { try { localStorage.setItem(PF_KEY, JSON.stringify(PF)); } catch (_) {} };
+  let projCfgCache = { t: 0, v: null };
+  function projConfigCached() {
+    const now = performance.now();
+    if (now - projCfgCache.t > 500) { let v = null; try { v = JSON.parse(localStorage.getItem("reflect-projection-test") || "null"); } catch (_) {} projCfgCache = { t: now, v }; }
+    return projCfgCache.v;
+  }
   const PSTAGE = [[0, 0], [1920, 0], [1920, 1080], [0, 1080]];
   let projHCache = { key: "", fwd: null, inv: null };
   function projH() {
-    let c = null; try { c = JSON.parse(localStorage.getItem("reflect-projection-test") || "null"); } catch (_) {}
+    if (!PF.calib) return null;
+    const c = projConfigCached();
     if (!c || !c.calibrated || !Array.isArray(c.quad) || c.quad.length !== 4) return null;
     const key = JSON.stringify(c.quad);
     if (projHCache.key !== key) { const fwd = solveH(c.quad, PSTAGE); projHCache = { key, fwd, inv: fwd ? invertH(fwd) : null }; }
@@ -2224,7 +2258,7 @@ body{touch-action:manipulation}
       document.getElementById("gameCurrentAngle").textContent = String(Math.round(measured));
     }
     let wrist = landmarks[side === "左側" ? 15 : 16];
-    if (PROJECTION) wrist = projStableWrist(landmarks, side === "左側" ? 15 : 16, now);
+    if (PROJECTION && PF.stable) wrist = projStableWrist(landmarks, side === "左側" ? 15 : 16, now);
     if (!wrist || (wrist.visibility ?? wrist.presence ?? 0) < .2) {
       rehabGame.poseIssueSince ||= now;
       if (now - rehabGame.poseIssueSince >= 900 && !rehabGame.poseIssueCaptured) {
@@ -2295,7 +2329,7 @@ body{touch-action:manipulation}
     document.getElementById("gameFeedback").textContent = "請稍候，遊戲即將開始";
     updateGameHud();
     const ready = await startCamera(document.getElementById("cameraVideo"), document.getElementById("posePreview"), document.getElementById("cameraMessage"), document.getElementById("cameraLive"), document.getElementById("poseStage"));
-    if (ready && rehabGame) startGameRound();
+    if (ready && rehabGame) { projSideStart(); startGameRound(); }
     else if (rehabGame) {
       document.getElementById("gameInstruction").textContent = "姿勢追蹤尚未連線";
       document.getElementById("gameFeedback").textContent = "請確認相機權限與網路後，結束本次遊戲再重新開始";
@@ -3131,7 +3165,7 @@ body{touch-action:manipulation}
           delegate: "GPU"
         },
         runningMode: "VIDEO",
-        numPoses: 1,
+        numPoses: (PROJECTION && PF.roi) ? 3 : 1,
         minPoseDetectionConfidence: 0.5,
         minPosePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
@@ -3168,8 +3202,9 @@ body{touch-action:manipulation}
               canvas.height = frame.height;
             }
             const result = poseLandmarker.detectForVideo(frame, performance.now());
-            const pose = result.landmarks && result.landmarks[0];
-            const bodyMask = result.segmentationMasks && result.segmentationMasks[0];
+            const picked = projPickPose(result.landmarks);
+            const pose = picked.pose;
+            const bodyMask = result.segmentationMasks && result.segmentationMasks[picked.index];
             const previewContext = canvas.getContext("2d");
             previewContext.clearRect(0, 0, canvas.width, canvas.height);
             previewContext.drawImage(frame, 0, 0, canvas.width, canvas.height);
@@ -3179,6 +3214,7 @@ body{touch-action:manipulation}
             annPatientRender(pose, aspect);
             if (pretestSession?.state === "game") {
               drawPose(document.getElementById("gamePoseStage"), pose, null, point => gamePosePoint(point, aspect));
+              projAvoidStep(pose, performance.now());
               processGamePose(pose, performance.now(), aspect);
             } else {
               drawStagePose(stageCanvas, pose, bodyMask, aspect);
@@ -3314,6 +3350,7 @@ body{touch-action:manipulation}
   }
 
   function closeFlow() {
+    projSideStop();
     stopGameIntro();
     liveHostStop("closed");
     liveMonitorHide(null);
@@ -3334,6 +3371,8 @@ body{touch-action:manipulation}
   function showResults() {
     // Always keep a final webcam frame available in the doctor annotation view.
     if (rehabGame) captureIssueScreenshot("遊戲結束・本次姿勢紀錄", null);
+    if (PROJECTION) projShowSide(projSideSummary());
+    projSideStop();
     restoreCameraInsetToPretest();
     stopCamera();
     clearTimeout(gameTimer);
@@ -4342,6 +4381,7 @@ body{touch-action:manipulation}
       document.getElementById("game-screen").classList.add("hidden");
       document.getElementById("results-screen").classList.remove("hidden");
       document.getElementById("resultPatientTitle").textContent = data.patientName || patient?.name || "患者";
+      projShowSide(data.sideAngle || null);
       const movementCard = document.querySelector('.result-card[data-detail="movement"]');
       const gameCard = document.querySelector('.result-card[data-detail="game"]');
       movementCard.querySelector("strong").textContent = `${data.completedRounds || 0} / 8`;
@@ -4432,7 +4472,7 @@ body{touch-action:manipulation}
   function dualResetForNext(fromRemote) {
     if (!document.body.classList.contains("dual-mode")) return;
     try { closeFlow(); } catch (error) { console.error("closeFlow failed:", error); }
-    dualRemoteResults = false;
+    dualRemoteResults = false; projShowSide(null);
     Object.keys(dualRemoteAnnotations).forEach(key => delete dualRemoteAnnotations[key]);
     dualLastResultsPayload = null;
     savedCaptures = []; selectedSnapshotId = "blank"; annotationStrokes = [];
@@ -4453,6 +4493,136 @@ body{touch-action:manipulation}
       clearTimeout(timer); button.classList.remove("confirm"); button.textContent = "退出重來";
       dualResetForNext(false);
     });
+  })();
+
+  // ===== 投影版：站位框篩選、影子預測與蘋果避影子、側面鏡頭角度 =====
+  const pvis = p => p ? (p.visibility ?? p.presence ?? 0) : 0;
+  const PPICK = { c: null, t: 0 };
+  function projBodyCenter(lm) {
+    const pts = [11, 12, 23, 24].map(i => lm[i]).filter(p => pvis(p) > .3);
+    if (pts.length >= 2) return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length };
+    return pvis(lm[0]) > .3 ? { x: lm[0].x, y: lm[0].y } : null;
+  }
+  // 多人入鏡時只留站位框裡的人（有舊的玩家位置就優先接續同一個人）
+  function projPickPose(list) {
+    if (!list || !list.length) return { pose: undefined, index: 0 };
+    const cfg = projConfigCached(), roi = cfg?.roi;
+    if (!PROJECTION || !PF.roi || !roi || (roi.w >= .99 && roi.h >= .99)) return { pose: list[0], index: 0 };
+    const now = performance.now(), roiC = { x: roi.x + roi.w / 2, y: roi.y + roi.h / 2 };
+    const ref = PPICK.c && now - PPICK.t < 600 ? PPICK.c : roiC;
+    let best = null, bd = Infinity;
+    list.forEach((lm, index) => {
+      const c = projBodyCenter(lm); if (!c) return;
+      if (c.x < roi.x || c.x > roi.x + roi.w || c.y < roi.y || c.y > roi.y + roi.h) return;
+      const d = Math.hypot(c.x - ref.x, c.y - ref.y); if (d < bd) { bd = d; best = { pose: lm, index, c }; }
+    });
+    if (!best) { PPICK.c = null; return { pose: undefined, index: 0 }; }
+    PPICK.c = best.c; PPICK.t = now; return best;
+  }
+
+  // 影子 = 相機看到的人形輪廓換到牆上，再往外加一圈安全邊界（邊界大小用校正頁設定的「影子外擴」）
+  const SHA = { cv: null, g: null, data: null, last: 0, MS: 4, MW: 480, MH: 270 };
+  function projComputeShadow(lm) {
+    if (!SHA.cv) { SHA.cv = document.createElement("canvas"); SHA.cv.width = SHA.MW; SHA.cv.height = SHA.MH; SHA.g = SHA.cv.getContext("2d", { willReadFrequently: true }); }
+    const g = SHA.g; g.clearRect(0, 0, SHA.MW, SHA.MH); SHA.data = null;
+    if (!lm || !projH()) return;
+    const ok = i => pvis(lm[i]) > .25, P = i => { const q = projToStage(lm[i].x, lm[i].y); return [q.x, q.y]; };
+    if (!(ok(11) && ok(12))) return;
+    const cfg = projConfigCached(), m = Number(cfg?.margin) || 110;
+    const s1 = P(11), s2 = P(12), SW = Math.max(40, Math.hypot(s1[0] - s2[0], s1[1] - s2[1]));
+    g.save(); g.scale(1 / SHA.MS, 1 / SHA.MS); g.fillStyle = g.strokeStyle = "#000"; g.lineCap = g.lineJoin = "round";
+    const poly = ok(23) && ok(24) ? [s1, s2, P(24), P(23)] : [s1, s2, [s2[0], 1080 + 300], [s1[0], 1080 + 300]];
+    g.lineWidth = 2 * m; g.beginPath(); poly.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill(); g.stroke();
+    const chain = (ids, w) => { const pts = ids.filter(ok).map(P); if (pts.length < 2) return; g.lineWidth = w; g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke(); };
+    chain([11, 13, 15, 19], .42 * SW + 2 * m); chain([12, 14, 16, 20], .42 * SW + 2 * m);
+    if (ok(23) && ok(24)) { chain([23, 25, 27], .55 * SW + 2 * m); chain([24, 26, 28], .55 * SW + 2 * m); }
+    if (ok(0)) { const h = P(0), c = [(s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2]; g.lineWidth = .5 * SW + 2 * m; g.beginPath(); g.moveTo(c[0], c[1]); g.lineTo(h[0], h[1]); g.stroke(); g.beginPath(); g.arc(h[0], h[1], .3 * SW + m, 0, 7); g.fill(); }
+    g.restore();
+    SHA.data = g.getImageData(0, 0, SHA.MW, SHA.MH).data;
+  }
+  const shadowAt = (x, y) => { if (!SHA.data) return false; const ix = x / SHA.MS | 0, iy = y / SHA.MS | 0; return ix >= 0 && iy >= 0 && ix < SHA.MW && iy < SHA.MH && SHA.data[(iy * SHA.MW + ix) * 4 + 3] > 25; };
+  const spotShaded = (x, y, r = 100) => { if (shadowAt(x, y)) return true; for (let a = 0; a < 8; a++) if (shadowAt(x + Math.cos(a * .7854) * r, y + Math.sin(a * .7854) * r)) return true; return false; };
+  function projAvoidStep(lm, now) {
+    if (!PROJECTION || !PF.avoid || !rehabGame || !["showing", "player"].includes(rehabGame.phase) || !projH()) { SHA.last = now; return; }
+    const dt = Math.min(.2, (now - (SHA.last || now)) / 1000); SHA.last = now;
+    projComputeShadow(lm);
+    const live = rehabGame.targets.filter(t => !rehabGame.collectedIds.includes(t.id));
+    const far = (t, x, y) => live.every(o => o === t || Math.hypot(o.x - x, o.y - y) >= 260);
+    for (const t of live) {
+      if (t.hx == null) { t.hx = t.x; t.hy = t.y; t.shadedFor = 0; t.homeLit = 0; }
+      const el = document.querySelector(`.game-apple[data-apple-id="${t.id}"]`); if (!el) continue;
+      const busy = rehabGame.holdCandidate?.id === t.id;
+      const shaded = spotShaded(t.x, t.y);
+      t.shadedFor = shaded ? t.shadedFor + dt : 0;
+      const move = (x, y) => { t.x = x; t.y = y; el.style.left = x + "px"; el.style.top = y + "px"; };
+      if (shaded && t.shadedFor > .8 && !busy) {
+        let best = null, bd = Infinity;
+        for (let y = GAME_SAFE.top; y <= GAME_SAFE.bottom; y += 70) for (let x = GAME_SAFE.left; x <= GAME_SAFE.right; x += 70) {
+          if (spotShaded(x, y) || !far(t, x, y)) continue;
+          const d = Math.hypot(x - t.hx, y - t.hy); if (d < bd) { bd = d; best = [x, y]; }
+        }
+        if (best) { move(best[0], best[1]); t.shadedFor = 0; t.homeLit = 0; rehabGame.avoidMoves = (rehabGame.avoidMoves || 0) + 1; }
+      } else if ((t.x !== t.hx || t.y !== t.hy) && !busy) {
+        if (!spotShaded(t.hx, t.hy) && far(t, t.hx, t.hy)) { t.homeLit += dt; if (t.homeLit > 1.5) { move(t.hx, t.hy); t.homeLit = 0; } } else t.homeLit = 0;
+      }
+    }
+  }
+
+  // 側面鏡頭：只看患側的 肩—肘—髖，算「上臂和身體往下的方向」夾角（0°＝手垂下，90°＝平舉）
+  const SIDE = { stream: null, video: null, lm: null, timer: 0, max: 0, cur: null, frames: 0, token: 0 };
+  async function projSideStart() {
+    projSideStop(); SIDE.max = 0; SIDE.cur = null; SIDE.frames = 0;
+    const cfg = projConfigCached(); const token = ++SIDE.token;
+    if (!PROJECTION || !PF.side || !cfg?.sideDeviceId) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cfg.sideDeviceId }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      if (token !== SIDE.token) { stream.getTracks().forEach(t => t.stop()); return; }
+      const video = document.createElement("video"); video.muted = true; video.playsInline = true; video.srcObject = stream; await video.play();
+      SIDE.stream = stream; SIDE.video = video;
+      const { FilesetResolver, PoseLandmarker } = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.1.1/vision_bundle.mjs");
+      const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.1.1/wasm");
+      const opts = { baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", delegate: "GPU" }, runningMode: "VIDEO", numPoses: 1 };
+      let lm; try { lm = await PoseLandmarker.createFromOptions(files, opts); } catch (_) { opts.baseOptions.delegate = "CPU"; lm = await PoseLandmarker.createFromOptions(files, opts); }
+      if (token !== SIDE.token) { lm.close(); return; }
+      SIDE.lm = lm; SIDE.timer = setInterval(projSideTick, 140);
+    } catch (error) { console.warn("Side camera unavailable:", error); }
+  }
+  function projSideTick() {
+    const v = SIDE.video; if (!SIDE.lm || !v || v.readyState < 2 || !v.videoWidth) return;
+    try {
+      const res = SIDE.lm.detectForVideo(v, performance.now()), lm = res.landmarks && res.landmarks[0];
+      if (!lm) return;
+      const left = (pretestSession?.side || patients[selected]?.side) === "左側";
+      const [si, ei, hi] = left ? [11, 13, 23] : [12, 14, 24];
+      if (pvis(lm[si]) < .5 || pvis(lm[ei]) < .5 || pvis(lm[hi]) < .5) return;
+      const W = v.videoWidth, H = v.videoHeight;
+      const arm = [(lm[ei].x - lm[si].x) * W, (lm[ei].y - lm[si].y) * H], torso = [(lm[hi].x - lm[si].x) * W, (lm[hi].y - lm[si].y) * H];
+      const n = Math.hypot(...arm) * Math.hypot(...torso); if (n < 1) return;
+      const ang = Math.acos(Math.max(-1, Math.min(1, (arm[0] * torso[0] + arm[1] * torso[1]) / n))) * 180 / Math.PI;
+      SIDE.cur = SIDE.cur == null ? ang : SIDE.cur + (ang - SIDE.cur) * .4; SIDE.frames++;
+      if (SIDE.frames > 3 && rehabGame && ["player", "showing", "between"].includes(rehabGame.phase)) SIDE.max = Math.max(SIDE.max, SIDE.cur);
+      try { res.close(); } catch (_) {}
+    } catch (_) {}
+  }
+  function projSideStop() {
+    SIDE.token++; clearInterval(SIDE.timer); SIDE.timer = 0;
+    try { SIDE.lm?.close(); } catch (_) {} SIDE.lm = null;
+    try { SIDE.stream?.getTracks().forEach(t => t.stop()); } catch (_) {} SIDE.stream = null; SIDE.video = null;
+  }
+  const projSideSummary = () => (PROJECTION && PF.side && projConfigCached()?.sideDeviceId) ? { angle: SIDE.max > 0 && SIDE.frames > 3 ? Math.round(SIDE.max) : null } : null;
+  function projShowSide(info) {
+    const el = document.getElementById("resultSidePill"); if (!el) return;
+    if (!info) { el.classList.add("hidden"); return; }
+    el.textContent = info.angle == null ? "側面鏡頭：未取得有效角度" : "側面鏡頭估算・最大肩屈曲 " + info.angle + "°（參考值）";
+    el.classList.remove("hidden");
+  }
+
+  // 功能開關面板
+  (() => {
+    const btn = document.getElementById("projFeatBtn"), box = document.getElementById("projFeat");
+    box.querySelector(".pf-list").innerHTML = PF_LABELS.map(([k, t, d]) => `<label><input type="checkbox" data-pf="${k}" ${PF[k] ? "checked" : ""}><span><b>${t}</b><small>${d}</small></span></label>`).join("");
+    box.addEventListener("change", e => { const k = e.target.dataset.pf; if (k) { PF[k] = e.target.checked; pfSave(); } });
+    btn.addEventListener("click", () => box.classList.toggle("hidden"));
   })();
   // ===== 患者端手勢游標（非患側手食指 → 光點；食指姿勢停在按鈕上 1 秒 → 點擊）=====
   const GESTURE = {
@@ -4850,6 +5020,7 @@ body{touch-action:manipulation}
     if (dualRole !== "patient") return;
     const patient = patients[selected];
     const payload = { patientLabel:patient?.label, patientName:nameInput.value.trim() || patient?.name, affectedSide:pretestSession?.side || patient?.side || "", record:finalized.record, session:finalized.session, history:finalized.history, completedRounds:rehabGame?.completedRounds || 0, extraRounds:rehabGame?.extraDone || 0, mistakes:rehabGame?.mistakes || 0, elapsedSeconds:finalized.session?.elapsedSeconds ?? gameElapsedSeconds(), prescription:rehabPrescription, captures:savedCaptures.slice(0,MAX_ISSUE_CAPTURES) };
+    payload.sideAngle = projSideSummary() || (SIDE.max > 0 ? { angle: Math.round(SIDE.max) } : null);
     dualApplyResultData(payload);
     dualLastResultsPayload = payload;
     dualSend("results:ready", payload);
