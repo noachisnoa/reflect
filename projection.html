@@ -924,7 +924,7 @@ body{touch-action:manipulation}
     ["calib", "校正換算", "骨架、手、蘋果位置用校正資料對到投影牆（關＝只用整張鏡頭畫面）"],
     ["stable", "手腕穩定", "手交叉被身體擋住時沿用上一個位置、修正左右手互換、位置平滑"],
     ["roi", "站位框篩選", "只認站位框裡的人，框外的人不算玩家"],
-    ["avoid", "蘋果避影子", "蘋果被影子蓋住超過 0.8 秒就換到亮處，亮了再回原位"],
+    ["avoid", "蘋果避影子", "每關開頭，蘋果若被站著的人影蓋住就換到亮處，之後固定不動"],
     ["side", "側面鏡頭角度", "用側面鏡頭估算最大肩屈曲角度，顯示在結果頁"]
   ];
   const PF = { calib: true, stable: true, roi: true, avoid: true, side: true };
@@ -4552,29 +4552,26 @@ body{touch-action:manipulation}
   }
   const shadowAt = (x, y) => { if (!SHA.data) return false; const ix = x / SHA.MS | 0, iy = y / SHA.MS | 0; return ix >= 0 && iy >= 0 && ix < SHA.MW && iy < SHA.MH && SHA.data[(iy * SHA.MW + ix) * 4 + 3] > 25; };
   const spotShaded = (x, y, r = 100) => { if (shadowAt(x, y)) return true; for (let a = 0; a < 8; a++) if (shadowAt(x + Math.cos(a * .7854) * r, y + Math.sin(a * .7854) * r)) return true; return false; };
+  // 蘋果避影子：只在每一關開頭「展示順序」那段（玩家還站在初始位置）檢查一次。
+  // 被影子蓋到的蘋果換到最近的亮處，之後整關都固定不動，玩家伸手造成的影子不會再讓蘋果跑掉。
   function projAvoidStep(lm, now) {
-    if (!PROJECTION || !PF.avoid || !rehabGame || !["showing", "player"].includes(rehabGame.phase) || !projH()) { SHA.last = now; return; }
+    if (!PROJECTION || !PF.avoid || !rehabGame || rehabGame.phase !== "showing" || !projH()) { SHA.last = now; return; }
     const dt = Math.min(.2, (now - (SHA.last || now)) / 1000); SHA.last = now;
     projComputeShadow(lm);
     const live = rehabGame.targets.filter(t => !rehabGame.collectedIds.includes(t.id));
     const far = (t, x, y) => live.every(o => o === t || Math.hypot(o.x - x, o.y - y) >= 260);
     for (const t of live) {
-      if (t.hx == null) { t.hx = t.x; t.hy = t.y; t.shadedFor = 0; t.homeLit = 0; }
+      if (t.moved) continue;   // 已經搬過一次：固定在那裡
       const el = document.querySelector(`.game-apple[data-apple-id="${t.id}"]`); if (!el) continue;
-      const busy = rehabGame.holdCandidate?.id === t.id;
-      const shaded = spotShaded(t.x, t.y);
-      t.shadedFor = shaded ? t.shadedFor + dt : 0;
-      const move = (x, y) => { t.x = x; t.y = y; el.style.left = x + "px"; el.style.top = y + "px"; };
-      if (shaded && t.shadedFor > .8 && !busy) {
-        let best = null, bd = Infinity;
-        for (let y = GAME_SAFE.top; y <= GAME_SAFE.bottom; y += 70) for (let x = GAME_SAFE.left; x <= GAME_SAFE.right; x += 70) {
-          if (spotShaded(x, y) || !far(t, x, y)) continue;
-          const d = Math.hypot(x - t.hx, y - t.hy); if (d < bd) { bd = d; best = [x, y]; }
-        }
-        if (best) { move(best[0], best[1]); t.shadedFor = 0; t.homeLit = 0; rehabGame.avoidMoves = (rehabGame.avoidMoves || 0) + 1; }
-      } else if ((t.x !== t.hx || t.y !== t.hy) && !busy) {
-        if (!spotShaded(t.hx, t.hy) && far(t, t.hx, t.hy)) { t.homeLit += dt; if (t.homeLit > 1.5) { move(t.hx, t.hy); t.homeLit = 0; } } else t.homeLit = 0;
+      if (t.hx == null) { t.hx = t.x; t.hy = t.y; t.shadedFor = 0; }
+      t.shadedFor = spotShaded(t.x, t.y) ? t.shadedFor + dt : 0;
+      if (t.shadedFor < .4) continue;
+      let best = null, bd = Infinity;
+      for (let y = GAME_SAFE.top; y <= GAME_SAFE.bottom; y += 70) for (let x = GAME_SAFE.left; x <= GAME_SAFE.right; x += 70) {
+        if (spotShaded(x, y) || !far(t, x, y)) continue;
+        const d = Math.hypot(x - t.hx, y - t.hy); if (d < bd) { bd = d; best = [x, y]; }
       }
+      if (best) { t.x = best[0]; t.y = best[1]; el.style.left = t.x + "px"; el.style.top = t.y + "px"; t.moved = true; rehabGame.avoidMoves = (rehabGame.avoidMoves || 0) + 1; }
     }
   }
 
