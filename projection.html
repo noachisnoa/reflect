@@ -867,6 +867,45 @@ body{touch-action:manipulation}
   // 投影版：鏡頭在玩家身後、和玩家看同一個方向，畫面本來就是玩家看到的樣子，所以全部不鏡像。
   const PROJECTION = true;
   const mx = v => PROJECTION ? v : 1 - v;
+  // ===== 投影版：用校正資料把「鏡頭座標」換成「投影牆座標」（透視校正）=====
+  function solveLinear(A, b) {   // 高斯消去，A 為 n×n
+    const n = b.length, M = A.map((row, i) => [...row, b[i]]);
+    for (let c = 0; c < n; c++) {
+      let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      if (Math.abs(M[p][c]) < 1e-12) return null;
+      [M[c], M[p]] = [M[p], M[c]];
+      for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+    }
+    return M.map((row, i) => row[n] / row[i]);
+  }
+  function solveH(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const [x, y] = src[i], [u, v] = dst[i];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    const h = solveLinear(A, b);
+    return h ? [...h, 1] : null;
+  }
+  function applyH(Hm, x, y) { const w = Hm[6] * x + Hm[7] * y + Hm[8]; return [(Hm[0] * x + Hm[1] * y + Hm[2]) / w, (Hm[3] * x + Hm[4] * y + Hm[5]) / w]; }
+  function invertH(m) {
+    const [a, b, c, d, e, f, g, h, i] = m;
+    const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+    if (Math.abs(det) < 1e-12) return null;
+    return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, -(a * f - c * d) / det, C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
+  }
+  const PSTAGE = [[0, 0], [1920, 0], [1920, 1080], [0, 1080]];
+  let projHCache = { key: "", fwd: null, inv: null };
+  function projH() {
+    let c = null; try { c = JSON.parse(localStorage.getItem("reflect-projection-test") || "null"); } catch (_) {}
+    if (!c || !c.calibrated || !Array.isArray(c.quad) || c.quad.length !== 4) return null;
+    const key = JSON.stringify(c.quad);
+    if (projHCache.key !== key) { const fwd = solveH(c.quad, PSTAGE); projHCache = { key, fwd, inv: fwd ? invertH(fwd) : null }; }
+    return projHCache.fwd ? projHCache : null;
+  }
+  const projToStage = (x, y) => { const h = projH(); if (!h) return null; const r = applyH(h.fwd, x, y); return { x: r[0], y: r[1] }; };
+  const projToCam = (x, y) => { const h = projH(); if (!h || !h.inv) return null; const r = applyH(h.inv, x, y); return { x: r[0], y: r[1] }; };
   const patients = [
     { label: "患者A", name: "王小明", side: "左側" },
     { label: "患者B", name: "陳美玲", side: "右側" },
@@ -1503,6 +1542,7 @@ body{touch-action:manipulation}
 
   function gamePosePoint(point, aspect) {
     const view = poseViewport(aspect);
+    if (PROJECTION) { const q = projToStage(point.x, point.y); if (q) return q; }   // 投影版：直接對到牆上的位置
     // Keep the whole game skeleton in the live camera frame, matching pretest.
     return { x: view.left + mx(point.x) * view.width, y: view.top + point.y * view.height };
   }
@@ -1849,6 +1889,7 @@ body{touch-action:manipulation}
     const lift = neutral.armLength * Math.sin(Math.min(angle, 90) * Math.PI / 180);
     const wx = neutral.wristX + u * gameLateralRange() * neutral.armLength / aspect;
     const wy = neutral.wristY - lift;
+    if (PROJECTION) { const q = projToStage(wx, wy); if (q) return { x: q.x, y: q.y, angle }; }
     const bx = view.left + mx(wx) * view.width, by = view.top + wy * view.height;
     return { x: (gain.offsetX || 0) + bx * gain.x, y: (gain.offsetY || 0) + by * gain.y, angle };
   }
@@ -1856,6 +1897,7 @@ body{touch-action:manipulation}
   // Fit the measured reach envelope into the safe game field. Only interaction
   // coordinates use this projection; the displayed skeleton stays camera-space.
   function ensureGameGain(neutral, aspect) {
+    if (PROJECTION && projH()) return { x: 1, y: 1, offsetX: 0, offsetY: 0 };   // 已用校正資料換算，不再另外拉伸
     const key = [aspect, gameMaxAngle(), gameLateralRange(), neutral.shoulderX, neutral.shoulderY,
       neutral.wristX, neutral.wristY, neutral.armLength].map(value => Number(value).toFixed(3)).join("|");
     if (neutral.gameGain && neutral.gameGainKey === key) return neutral.gameGain;
@@ -1879,7 +1921,15 @@ body{touch-action:manipulation}
   }
 
   // 螢幕 y → 對應的抬手角度（蘋果被限制在安全區時，重新計算所需角度）
-  function gameAngleAtScreenY(neutral, aspect, gain, y) {
+  function gameAngleAtScreenY(neutral, aspect, gain, y, x) {
+    if (PROJECTION && projH()) {
+      const ref = projToStage(neutral.wristX, neutral.wristY) || { x: 960 };
+      const cam = projToCam(x ?? ref.x, y);
+      if (cam) {
+        const lift = neutral.wristY - cam.y;
+        return Math.asin(Math.max(0, Math.min(1, lift / neutral.armLength))) * 180 / Math.PI;
+      }
+    }
     const view = poseViewport(aspect);
     const by = (y - (gain.offsetY || 0)) / gain.y;
     const lift = neutral.wristY - (by - view.top) / view.height;
@@ -1912,7 +1962,7 @@ body{touch-action:manipulation}
           : Math.max(GAME_REACH.lo, Math.min(GAME_REACH.hi, GAME_REACH.lo + heightRatio * (GAME_REACH.hi - GAME_REACH.lo) + randomBetween(-.012, .012)));
         const p = gameReachPoint(neutral, aspect, gain, u, f);
         const x = Math.max(S.left, Math.min(S.right, p.x)), y = Math.max(S.top, Math.min(S.bottom, p.y));
-        const angle = y === p.y ? p.angle : Math.min(p.angle, gameAngleAtScreenY(neutral, aspect, gain, y));
+        const angle = y === p.y ? p.angle : Math.min(p.angle, gameAngleAtScreenY(neutral, aspect, gain, y, x));
         points.push({ id: `apple-${i}`, x, y, angle: Math.max(5, angle) });
       }
       let minSpacing = Infinity;
@@ -2129,6 +2179,30 @@ body{touch-action:manipulation}
     };
   }
 
+
+  // 投影版：手交叉到身體前面時，從背後看會被身體擋住，姿勢模型容易漏抓、跳點或左右手互換。
+  // 這裡做三件事：短暫看不到就沿用上一個位置、突然跳很遠且另一隻手剛好在舊位置就當成左右互換、位置加一點平滑。
+  const PWRIST = { last: null, t: 0 };
+  function projStableWrist(landmarks, index, now) {
+    const own = landmarks[index], other = landmarks[index === 15 ? 16 : 15];
+    const vis = p => p ? (p.visibility ?? p.presence ?? 0) : 0;
+    const st = PWRIST, fresh = st.last && now - st.t < 400;
+    let pick = vis(own) >= .5 ? own : null;
+    if (pick && fresh) {
+      const jump = Math.hypot(pick.x - st.last.x, pick.y - st.last.y);
+      if (jump > .22 && vis(other) >= .5 && Math.hypot(other.x - st.last.x, other.y - st.last.y) < .12) pick = other;   // 左右互換
+      else if (jump > .35 && now - st.t < 150) pick = null;   // 不合理的瞬間跳點
+    }
+    if (!pick) {
+      if (fresh) return { ...st.last, visibility: .5 };   // 短暫遮住：沿用上一個位置
+      st.last = null;
+      return null;   // 超過 0.4 秒都看不到可信的手腕：視為離開偵測範圍
+    }
+    const a = fresh ? .55 : 1, prev = st.last || pick;
+    st.last = { x: prev.x + (pick.x - prev.x) * a, y: prev.y + (pick.y - prev.y) * a, visibility: vis(pick) };
+    st.t = now;
+    return st.last;
+  }
   function processGamePose(landmarks, now, aspect) {
     if (GAMEPAUSE.paused || !rehabGame || rehabGame.phase !== "player") return;
     if (!landmarks) {
@@ -2149,7 +2223,8 @@ body{touch-action:manipulation}
       rehabGame.maxAngle = Math.max(rehabGame.maxAngle || 0, measured);
       document.getElementById("gameCurrentAngle").textContent = String(Math.round(measured));
     }
-    const wrist = landmarks[side === "左側" ? 15 : 16];
+    let wrist = landmarks[side === "左側" ? 15 : 16];
+    if (PROJECTION) wrist = projStableWrist(landmarks, side === "左側" ? 15 : 16, now);
     if (!wrist || (wrist.visibility ?? wrist.presence ?? 0) < .2) {
       rehabGame.poseIssueSince ||= now;
       if (now - rehabGame.poseIssueSince >= 900 && !rehabGame.poseIssueCaptured) {
