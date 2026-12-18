@@ -142,7 +142,7 @@ $("btnCam").addEventListener("click", openCamera);
 $("btnFlip").addEventListener("click", () => { S.facing = S.facing === "user" ? "environment" : "user"; openCamera(); });
 $("sideSel").addEventListener("change", () => { const v = $("sideSel").value; if (v !== "auto") { S.side = v; setPill($("pSide"), "患側：" + v.replace("側", "")); } });
 setPill($("pSide"), "患側：" + S.side.replace("側", ""));
-if ($("code").value.length >= 4 && query.get("code")) connect();
+if ($("code").value.length >= 4) connect();   // 有代碼（網址帶的或上次存的）就自動連線
 </script>
 </body>
 </html>
