@@ -4761,12 +4761,23 @@ body{touch-action:manipulation}
     try { LINK.conn.send({ hb: 1 }); } catch (_) {}
   }, 2000);
   setInterval(() => {
+    if (LINK.role === "patient" && LINK.peer?.disconnected && !LINK.peer.destroyed && performance.now() - (LINK.peerFixAt || 0) > 3000) { LINK.peerFixAt = performance.now(); try { LINK.peer.reconnect(); } catch (_) {} }
     if (!LINK.remote || !LINK.open || !LINK.conn || !LINK.lastRx) return;
     if (performance.now() - LINK.lastRx < 7000) return;
     const conn = LINK.conn;
     try { conn.close(); } catch (_) {}
     linkClosed(conn);   // 醫師端會自動排重連；患者端留在原地等
   }, 1500);
+  // 斷線後的自動救援（不蓋對話框）：醫師端每 9 秒用全新連線重試；患者端確保自己的牽線連線還活著，才接得到醫師端
+  setInterval(() => {
+    if (!LINK.remote || !LINK.wasOpen || LINK.open) return;
+    const now = performance.now();
+    if (LINK.role === "doctor") { if (LINK.code && now - (LINK.attemptAt || 0) > 9000) linkJoin(LINK.code); }
+    else if (LINK.role === "patient" && LINK.peer) {
+      if (LINK.peer.destroyed) linkHost();
+      else if (LINK.peer.disconnected && now - (LINK.peerFixAt || 0) > 3000) { LINK.peerFixAt = now; try { LINK.peer.reconnect(); } catch (_) {} }
+    }
+  }, 2000);
   function linkReconnectNow() {
     if (dualRole !== "doctor" || !LINK.code) return;
     clearTimeout(LINK.timers.retry); clearTimeout(LINK.timers.join);
@@ -4781,7 +4792,11 @@ body{touch-action:manipulation}
       const show = dualRole === "doctor" && LINK.remote && LINK.wasOpen && (!LINK.open || stale);
       btn.classList.toggle("show", !!show);
     }, 700);
-    btn.addEventListener("click", () => { btn.classList.remove("show"); linkReconnectNow(); });
+    btn.addEventListener("click", () => {
+      linkReconnectNow();
+      btn.textContent = "重新連線中…"; btn.disabled = true;
+      setTimeout(() => { btn.textContent = "↻ 連線中斷，按此重新連線"; btn.disabled = false; }, 4000);
+    });
   })();
   // 功能開關面板
   (() => {
@@ -5076,10 +5091,10 @@ body{touch-action:manipulation}
     const code = LINK.code || linkStored(LINK_STORE) || linkNewCode();
     LINK.code = code; linkStore(LINK_STORE, code);
     dualSetStatus(false);
-    linkShow({ title: "房間代碼", text: "正在取得房間代碼…" });
+    if (!LINK.wasOpen) linkShow({ title: "房間代碼", text: "正在取得房間代碼…" });
     const peer = new Peer(LINK_PREFIX + code, linkPeerOptions());
     LINK.peer = peer;
-    peer.on("open", () => { if (LINK.peer === peer && !LINK.open) linkShow({ title: "房間代碼", code, text: "請在醫師端輸入這組代碼", note: "等待醫師端連線..." }); });
+    peer.on("open", () => { if (LINK.peer === peer && !LINK.open && !LINK.wasOpen) linkShow({ title: "房間代碼", code, text: "請在醫師端輸入這組代碼", note: "等待醫師端連線..." }); });
     peer.on("connection", conn => linkAccept(conn));
     peer.on("disconnected", () => { setTimeout(() => { try { if (LINK.peer === peer && !peer.destroyed) peer.reconnect(); } catch (_) {} }, 1500); });
     peer.on("error", error => {
@@ -5100,8 +5115,8 @@ body{touch-action:manipulation}
   // ---- 醫師端：用代碼連過去 ----
   function linkJoin(code) {
     linkClear();
-    LINK.code = code;
-    linkShow({ title: "連線到患者端", text: "請輸入患者端畫面上的房間代碼", note: "連線中...", busy: true, join: true });
+    LINK.code = code; LINK.attemptAt = performance.now();
+    if (!LINK.wasOpen) linkShow({ title: "連線到患者端", text: "請輸入患者端畫面上的房間代碼", note: "連線中...", busy: true, join: true });   // 斷線重連時不蓋全螢幕對話框，安靜地在背景重試
     const peer = new Peer(linkPeerOptions());
     LINK.peer = peer;
     peer.on("open", () => { if (LINK.peer === peer) linkJoinTry(); });
