@@ -652,10 +652,10 @@ body.dual-mode #exitRestart{display:block}
 /* 患者端手勢游標：非患側手食指指尖 = 光點，食指姿勢停在按鈕上約 1 秒就按下 */
 #gCursor{position:fixed;left:0;top:0;z-index:2147482000;width:0;height:0;pointer-events:none;display:none}
 #gCursor.on{display:block}
-#gCursor .gc-dot{position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.85) 0,rgba(168,211,255,.6) 28%,rgba(77,153,245,.34) 55%,rgba(51,128,235,0) 72%);filter:blur(2.5px);opacity:.55;transition:transform .12s,opacity .12s}
-#gCursor.point .gc-dot{opacity:.8;transform:scale(1.12);background:radial-gradient(circle,rgba(255,255,255,.9) 0,rgba(120,185,255,.7) 28%,rgba(51,128,235,.42) 55%,rgba(51,128,235,0) 72%)}
+#gCursor .gc-dot{position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.85) 0,rgba(168,211,255,.6) 28%,rgba(77,153,245,.34) 55%,rgba(51,128,235,0) 72%);filter:blur(1.5px);opacity:.95;transition:transform .12s,opacity .12s}
+#gCursor.point .gc-dot{opacity:1;transform:scale(1.12);background:radial-gradient(circle,rgba(255,255,255,.9) 0,rgba(120,185,255,.7) 28%,rgba(51,128,235,.42) 55%,rgba(51,128,235,0) 72%)}
 #gCursor .gc-ring{position:absolute;left:-34px;top:-34px;width:68px;height:68px;border-radius:50%;filter:blur(1px);opacity:0;transition:opacity .12s;background:conic-gradient(#2f8f4e calc(var(--p,0)*1%),rgba(255,255,255,.55) 0);-webkit-mask:radial-gradient(circle,transparent 0 25px,#000 26px 33px,transparent 34px);mask:radial-gradient(circle,transparent 0 25px,#000 26px 33px,transparent 34px)}
-#gCursor.point .gc-ring{opacity:.75}
+#gCursor.point .gc-ring{opacity:.95}
 .g-hover{outline:4px solid rgba(51,128,235,.95)!important;outline-offset:4px!important;box-shadow:0 0 0 10px rgba(51,128,235,.2)!important}
 #gestureToggle{position:absolute;right:24px;bottom:24px;z-index:126;display:none;width:56px;height:56px;border:3px solid #fff;border-radius:50%;background:#ffffffd9;font-size:28px;line-height:1;cursor:pointer;box-shadow:0 6px 18px #0003;padding:0}
 body.dual-patient #gestureToggle{display:block}
@@ -928,10 +928,11 @@ body{touch-action:manipulation}
     ["stable", "手腕穩定", "手交叉被身體擋住時沿用上一個位置、修正左右手互換、位置平滑"],
     ["roi", "站位框篩選", "只認站位框裡的人，框外的人不算玩家"],
     ["palm", "手勢游標（手掌停留）", "選單用手掌中心當游標、對到投影位置，手停在按鈕上約 1.2 秒就點擊，不用比食指（關＝舊的食指姿勢）"],
+    ["gswap", "手勢左右對調", "只有「非患側手」會變成游標。如果游標跑到患側手、或非患側手沒反應，勾這個就會對調"],
     ["smooth", "骨架防抖", "靜止時把抖動壓掉，手快速移動時不延遲（One Euro 濾波）；另外手短暫晃出蘋果範圍不會讓進度歸零"],
     ["side", "側面鏡頭角度", "用側面鏡頭估算最大肩屈曲角度，顯示在結果頁"]
   ];
-  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true };
+  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true, gswap: false };
   try { Object.assign(PF, JSON.parse(localStorage.getItem(PF_KEY) || "{}")); } catch (_) {}
   try { const off = new URLSearchParams(location.search).get("off"); if (off) off.split(",").forEach(k => { if (k in PF) PF[k] = false; }); } catch (_) {}
   const pfSave = () => { try { localStorage.setItem(PF_KEY, JSON.stringify(PF)); } catch (_) {} };
@@ -4755,7 +4756,7 @@ body{touch-action:manipulation}
     swap: (() => { try { return localStorage.getItem("reflect-gesture-swap") === "1"; } catch (_) { return false; } })(),
     running: false, token: 0, stream: null, video: null, frame: null, landmarker: null, raf: 0,
     pos: null, pointing: false, pointVotes: 0, lostVotes: 0, lastTs: -1, lastRun: 0, lastSeen: 0,
-    target: null, dwellSince: 0, fired: null, cooldownUntil: 0, noteTimer: 0,
+    hintAt: 0, target: null, dwellSince: 0, fired: null, cooldownUntil: 0, noteTimer: 0,
     DWELL_MS: 1000, MARGIN: .08, HOLD_PAD: 14
   };
   function gestureState(state) { const b = document.getElementById("gestureToggle"); if (b && b.dataset.state !== state) b.dataset.state = state; }
@@ -4771,7 +4772,7 @@ body{touch-action:manipulation}
   function gestureUserHand(label) {
     const opposite = label === "Left" ? "Right" : "Left";
     // 投影版：後方鏡頭的畫面等同「鏡像」，手部模型的標籤不用反過來
-    return (PROJECTION ? !GESTURE.swap : GESTURE.swap) ? label : opposite;
+    return ((PROJECTION ? !GESTURE.swap : GESTURE.swap) !== !!PF.gswap) ? label : opposite;
   }
   function gestureCursorHand() { return gestureAffectedSide() === "右側" ? "Left" : "Right"; }
   // 食指伸出、其餘手指握起（用 3D 世界座標判斷，手指朝向鏡頭時也成立）
@@ -4841,16 +4842,9 @@ body{touch-action:manipulation}
       if (!cat || gestureUserHand(cat.categoryName) !== want) return;
       if ((cat.score ?? 1) > best) { best = cat.score ?? 1; pick = i; }
     });
-    if (PROJECTION && PF.palm && (result?.landmarks || []).length) {
-      // 兩隻手都能用：不看左右標籤；已在用某隻手就繼續跟著離游標最近的那隻，否則取信心最高的
-      const hands = result.landmarks.map((lm, i) => {
-        const c = lm.reduce((a, q) => ({ x: a.x + q.x / lm.length, y: a.y + q.y / lm.length }), { x: 0, y: 0 });
-        const score = (result.handednesses?.[i]?.[0] || result.handedness?.[i]?.[0])?.score ?? 1;
-        const q = gestureToClient(c);
-        return { i, score, d: GESTURE.pos && now - GESTURE.lastSeen < 400 ? Math.hypot(q.x - GESTURE.pos.x, q.y - GESTURE.pos.y) : 0 };
-      });
-      hands.sort((a, b) => a.d - b.d || b.score - a.score);
-      pick = hands[0].i;
+    if (pick < 0 && (result?.landmarks || []).length && now - GESTURE.hintAt > 6000) {
+      GESTURE.hintAt = now;
+      gestureNote("看到手了，但不是非患側手。若游標跑到錯的手，請到「☰ 功能開關」勾選「手勢左右對調」", 5000);
     }
     if (pick < 0) {
       if (GESTURE.pos && now - GESTURE.lastSeen > 250) { gestureHide(); gestureState("on"); }
