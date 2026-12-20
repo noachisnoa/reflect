@@ -933,6 +933,7 @@ body{touch-action:manipulation}
     ["roi", "站位框篩選", "只認站位框裡的人，框外的人不算玩家"],
     ["palm", "手勢游標（手掌停留）", "選單用手掌中心當游標、對到投影位置，手停在按鈕上約 1.2 秒就點擊，不用比食指（關＝舊的食指姿勢）"],
     ["gswap", "手勢左右對調", "只有「非患側手」會變成游標。如果游標跑到患側手、或非患側手沒反應，勾這個就會對調"],
+    ["upright", "過濾倒立骨架", "頭被投影光照亮、模型把身體上下顛倒時，直接丟掉那一張，不要畫出倒立的骨架"],
     ["pad", "邊緣補邊（走到旁邊不丟骨架）", "畫面四周補一圈，身體被畫面邊緣切到時模型比較不會整個丟掉（會多一點運算）"],
     ["lockdir", "鎖定骨架方向（背面）", "鏡頭一定拍到玩家背面：強制「玩家的左側＝畫面左邊」，模型誤判成正面造成左右手互換時自動換回來"],
     ["flipdir", "鎖定方向反向", "如果發現抬患側手時動的是另一隻手，勾這個把鎖定方向反過來（需先開「鎖定骨架方向」）"],
@@ -940,7 +941,7 @@ body{touch-action:manipulation}
     ["smooth", "骨架防抖", "靜止時把抖動壓掉，手快速移動時不延遲（One Euro 濾波）；另外手短暫晃出蘋果範圍不會讓進度歸零"],
     ["side", "側面鏡頭角度", "用側面鏡頭估算最大肩屈曲角度，顯示在結果頁"]
   ];
-  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true, gswap: false, lockdir: true, flipdir: false, fullmodel: true, pad: true };
+  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true, gswap: false, lockdir: true, flipdir: false, fullmodel: true, pad: true, upright: true };
   try { Object.assign(PF, JSON.parse(localStorage.getItem(PF_KEY) || "{}")); } catch (_) {}
   try { const off = new URLSearchParams(location.search).get("off"); if (off) off.split(",").forEach(k => { if (k in PF) PF[k] = false; }); } catch (_) {}
   const pfSave = () => { try { localStorage.setItem(PF_KEY, JSON.stringify(PF)); } catch (_) {} };
@@ -4701,14 +4702,29 @@ body{touch-action:manipulation}
     return pvis(lm[0]) > .3 ? { x: lm[0].x, y: lm[0].y } : null;
   }
   // 多人入鏡時只留站位框裡的人（有舊的玩家位置就優先接續同一個人）
+  // 倒立的骨架（肩膀比髖低、或頭在肩膀下面）一定是誤判：頭被投影光照亮、跟背景混在一起時，模型會把身體上下顛倒。直接丟掉。
+  function projInverted(lm) {
+    if (!PROJECTION || !PF.upright || !lm || lm.length < 25) return false;
+    const v = i => (lm[i].visibility ?? 1) > .3;
+    if (v(11) && v(12) && v(23) && v(24)) {
+      const sy = (lm[11].y + lm[12].y) / 2, hy = (lm[23].y + lm[24].y) / 2;
+      if (sy - hy > .02) return true;
+      const heads = [0, 2, 5, 7, 8].filter(i => (lm[i].visibility ?? 1) > .3);
+      if (heads.length >= 2 && heads.reduce((a, i) => a + lm[i].y, 0) / heads.length - sy > .03) return true;
+    }
+    return false;
+  }
   function projPickPose(list) {
     if (!list || !list.length) return { pose: undefined, index: 0 };
+    list = list.map(lm => projInverted(lm) ? null : lm);
+    const first = list.findIndex(Boolean); if (first < 0) return { pose: undefined, index: 0 };
     const cfg = projConfigCached(), roi = cfg?.roi;
-    if (!PROJECTION || !PF.roi || !roi || (roi.w >= .99 && roi.h >= .99)) return { pose: list[0], index: 0 };
+    if (!PROJECTION || !PF.roi || !roi || (roi.w >= .99 && roi.h >= .99)) return { pose: list[first], index: first };
     const now = performance.now(), roiC = { x: roi.x + roi.w / 2, y: roi.y + roi.h / 2 };
     const ref = PPICK.c && now - PPICK.t < 600 ? PPICK.c : roiC;
     let best = null, bd = Infinity;
     list.forEach((lm, index) => {
+      if (!lm) return;
       const c = projBodyCenter(lm); if (!c) return;
       const tol = PPICK.c && now - PPICK.t < 600 ? .06 : 0;   // 已經在追的人稍微走出框一點不要立刻丟掉
       if (c.x < roi.x - tol || c.x > roi.x + roi.w + tol || c.y < roi.y - tol || c.y > roi.y + roi.h + tol) return;
