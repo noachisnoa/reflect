@@ -933,13 +933,14 @@ body{touch-action:manipulation}
     ["roi", "站位框篩選", "只認站位框裡的人，框外的人不算玩家"],
     ["palm", "手勢游標（手掌停留）", "選單用手掌中心當游標、對到投影位置，手停在按鈕上約 1.2 秒就點擊，不用比食指（關＝舊的食指姿勢）"],
     ["gswap", "手勢左右對調", "只有「非患側手」會變成游標。如果游標跑到患側手、或非患側手沒反應，勾這個就會對調"],
+    ["pad", "邊緣補邊（走到旁邊不丟骨架）", "畫面四周補一圈，身體被畫面邊緣切到時模型比較不會整個丟掉（會多一點運算）"],
     ["lockdir", "鎖定骨架方向（背面）", "鏡頭一定拍到玩家背面：強制「玩家的左側＝畫面左邊」，模型誤判成正面造成左右手互換時自動換回來"],
     ["flipdir", "鎖定方向反向", "如果發現抬患側手時動的是另一隻手，勾這個把鎖定方向反過來（需先開「鎖定骨架方向」）"],
     ["fullmodel", "精準姿勢模型（full）", "比預設模型穩、較不容易丟失，電腦需求稍高；改這個要重新整理頁面才生效"],
     ["smooth", "骨架防抖", "靜止時把抖動壓掉，手快速移動時不延遲（One Euro 濾波）；另外手短暫晃出蘋果範圍不會讓進度歸零"],
     ["side", "側面鏡頭角度", "用側面鏡頭估算最大肩屈曲角度，顯示在結果頁"]
   ];
-  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true, gswap: false, lockdir: true, flipdir: false, fullmodel: true };
+  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true, gswap: false, lockdir: true, flipdir: false, fullmodel: true, pad: true };
   try { Object.assign(PF, JSON.parse(localStorage.getItem(PF_KEY) || "{}")); } catch (_) {}
   try { const off = new URLSearchParams(location.search).get("off"); if (off) off.split(",").forEach(k => { if (k in PF) PF[k] = false; }); } catch (_) {}
   const pfSave = () => { try { localStorage.setItem(PF_KEY, JSON.stringify(PF)); } catch (_) {} };
@@ -2282,6 +2283,28 @@ body{touch-action:manipulation}
     st.t = now;
     return st.last;
   }
+  // 邊緣補邊：玩家往旁邊走、身體被畫面邊緣切掉時，模型常常整個丟掉。四周補一圈延伸的邊，讓身體「還在畫面內」，
+  // 偵測完再把座標換算回原本的畫面（超出 0~1 的點就是被切掉、由模型推測的部分）。
+  const PADF = { cv: null };
+  function projPadFrame(frame) {
+    const W = frame.width, H = frame.height; if (!W || !H) return null;
+    const px = Math.round(W * .2), py = Math.round(H * .1), PW = W + px * 2, PH = H + py * 2;
+    if (!PADF.cv) PADF.cv = document.createElement("canvas");
+    const c = PADF.cv; if (c.width !== PW || c.height !== PH) { c.width = PW; c.height = PH; }
+    const g = c.getContext("2d");
+    g.drawImage(frame, px, py);
+    g.drawImage(frame, 0, 0, 1, H, 0, py, px, H);                 // 左右：把最外一排像素拉伸填滿
+    g.drawImage(frame, W - 1, 0, 1, H, px + W, py, px, H);
+    g.drawImage(c, 0, py, PW, 1, 0, 0, PW, py);                   // 上下：把補完左右的第一排／最後一排拉伸
+    g.drawImage(c, 0, py + H - 1, PW, 1, 0, py + H, PW, py);
+    return { cv: c, px, py, W, H, PW, PH };
+  }
+  function projUnpad(list, f) {
+    if (!list) return;
+    for (const lm of list) for (let i = 0; i < lm.length; i++) {
+      const q = lm[i]; lm[i] = { ...q, x: (q.x * f.PW - f.px) / f.W, y: (q.y * f.PH - f.py) / f.H };
+    }
+  }
   // 鎖定骨架方向：鏡頭固定在玩家背後。模型有時把背面當成正面，左右（11↔12、15↔16…）整組互換，骨架就會「翻來翻去」。
   // 用肩＋髖的左右位置判斷，連續 3 張都不符合預期才換邊（避免單張雜訊），然後把所有左右成對的點互換回來。
   const DIRLOCK = { swap: false, votes: 0 };
@@ -3330,7 +3353,9 @@ body{touch-action:manipulation}
               canvas.width = frame.width;
               canvas.height = frame.height;
             }
-            const result = poseLandmarker.detectForVideo(frame, performance.now());
+            const padded = (PROJECTION && PF.pad) ? projPadFrame(frame) : null;
+            const result = poseLandmarker.detectForVideo(padded ? padded.cv : frame, performance.now());
+            if (padded) projUnpad(result.landmarks, padded);
             const picked = projPickPose(result.landmarks);
             const pose = projHoldPose((PROJECTION && PF.smooth) ? projSmoothPose(projLockDir(picked.pose), performance.now()) : projLockDir(picked.pose), performance.now());
             const bodyMask = result.segmentationMasks && result.segmentationMasks[picked.index];
