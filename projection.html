@@ -3286,7 +3286,7 @@ body{touch-action:manipulation}
       );
       const options = {
         baseOptions: {
-          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task".replace("lite", (PROJECTION && PF.fullmodel) ? "full" : "lite"),
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task".replaceAll("lite", (PROJECTION && PF.fullmodel) ? "full" : "lite"),
           delegate: "GPU"
         },
         runningMode: "VIDEO",
@@ -3301,7 +3301,11 @@ body{touch-action:manipulation}
         task = await PoseLandmarker.createFromOptions(files, options);
       } catch (gpuError) {
         options.baseOptions.delegate = "CPU";
-        task = await PoseLandmarker.createFromOptions(files, options);
+        try { task = await PoseLandmarker.createFromOptions(files, options); }
+        catch (cpuError) {   // 模型檔載入失敗（例如 full 版下載不到）：退回輕量版
+          options.baseOptions.modelAssetPath = options.baseOptions.modelAssetPath.replaceAll("full", "lite");
+          task = await PoseLandmarker.createFromOptions(files, options);
+        }
       }
       if (token !== cameraToken || !video.isConnected) {
         task.close();
