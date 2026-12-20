@@ -4834,7 +4834,7 @@ body{touch-action:manipulation}
   }, 1500);
   document.addEventListener("click", event => {
     const btn = event.target.closest("#projNewCode, #linkNew"); if (!btn) return;
-    if (btn.dataset.arm !== "1") { btn.dataset.arm = "1"; btn.dataset.label = btn.textContent; btn.textContent = "再按一次確認：換新代碼，所有裝置要重新連線"; setTimeout(() => { btn.dataset.arm = ""; if (btn.isConnected && btn.dataset.label) btn.textContent = btn.dataset.label; }, 4000); return; }
+    if (btn.dataset.arm !== "1") { btn.dataset.arm = "1"; btn.dataset.label = btn.textContent; btn.textContent = "再按一次確認：換新代碼，所有裝置要重新連線"; setTimeout(() => { btn.dataset.arm = ""; if (btn.isConnected && btn.dataset.label) btn.textContent = btn.dataset.label; }, 8000); return; }
     linkResetCode();
   });
 
@@ -5290,7 +5290,7 @@ body{touch-action:manipulation}
   document.getElementById("choosePatient").addEventListener("click", () => { if (LINK.wantRemote) linkBegin("patient"); });
   linkEl("linkInput").addEventListener("input", event => { event.target.value = event.target.value.toUpperCase().replace(new RegExp("[^" + LINK_ALPHABET + "]", "g"), "").slice(0, 5); });
   linkEl("linkJoin").addEventListener("submit", event => { event.preventDefault(); const code = linkEl("linkInput").value.trim(); if (code.length < 5) { linkShow({ title: "連線到患者端", text: "請輸入患者端畫面上的房間代碼", join: true, note: "房間代碼是 5 個字母或數字", error: true }); return; } linkJoin(code); });
-  linkEl("linkRetry").addEventListener("click", () => { LINK.code = ""; linkBegin(LINK.role); });
+  linkEl("linkRetry").addEventListener("click", () => { LINK.code = ""; if (LINK.role === "patient") linkStore(LINK_STORE, ""); linkBegin(LINK.role); });   // 重試＝換新代碼（原本會沿用存起來的舊代碼，看起來就像「沒換」）
   linkEl("linkBack").addEventListener("click", () => location.reload());
   document.getElementById("startRehab").addEventListener("click", event => {
     if (dualRole !== "doctor") return;
