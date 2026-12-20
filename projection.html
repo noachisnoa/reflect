@@ -933,10 +933,13 @@ body{touch-action:manipulation}
     ["roi", "站位框篩選", "只認站位框裡的人，框外的人不算玩家"],
     ["palm", "手勢游標（手掌停留）", "選單用手掌中心當游標、對到投影位置，手停在按鈕上約 1.2 秒就點擊，不用比食指（關＝舊的食指姿勢）"],
     ["gswap", "手勢左右對調", "只有「非患側手」會變成游標。如果游標跑到患側手、或非患側手沒反應，勾這個就會對調"],
+    ["lockdir", "鎖定骨架方向（背面）", "鏡頭一定拍到玩家背面：強制「玩家的左側＝畫面左邊」，模型誤判成正面造成左右手互換時自動換回來"],
+    ["flipdir", "鎖定方向反向", "如果發現抬患側手時動的是另一隻手，勾這個把鎖定方向反過來（需先開「鎖定骨架方向」）"],
+    ["fullmodel", "精準姿勢模型（full）", "比預設模型穩、較不容易丟失，電腦需求稍高；改這個要重新整理頁面才生效"],
     ["smooth", "骨架防抖", "靜止時把抖動壓掉，手快速移動時不延遲（One Euro 濾波）；另外手短暫晃出蘋果範圍不會讓進度歸零"],
     ["side", "側面鏡頭角度", "用側面鏡頭估算最大肩屈曲角度，顯示在結果頁"]
   ];
-  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true, gswap: false };
+  const PF = { calib: true, stable: true, roi: true, side: true, smooth: true, palm: true, gswap: false, lockdir: true, flipdir: false, fullmodel: true };
   try { Object.assign(PF, JSON.parse(localStorage.getItem(PF_KEY) || "{}")); } catch (_) {}
   try { const off = new URLSearchParams(location.search).get("off"); if (off) off.split(",").forEach(k => { if (k in PF) PF[k] = false; }); } catch (_) {}
   const pfSave = () => { try { localStorage.setItem(PF_KEY, JSON.stringify(PF)); } catch (_) {} };
@@ -2279,6 +2282,31 @@ body{touch-action:manipulation}
     st.t = now;
     return st.last;
   }
+  // 鎖定骨架方向：鏡頭固定在玩家背後。模型有時把背面當成正面，左右（11↔12、15↔16…）整組互換，骨架就會「翻來翻去」。
+  // 用肩＋髖的左右位置判斷，連續 3 張都不符合預期才換邊（避免單張雜訊），然後把所有左右成對的點互換回來。
+  const DIRLOCK = { swap: false, votes: 0 };
+  const DIR_PAIRS = [[1,4],[2,5],[3,6],[7,8],[9,10],[11,12],[13,14],[15,16],[17,18],[19,20],[21,22],[23,24],[25,26],[27,28],[29,30],[31,32]];
+  function projLockDir(pose) {
+    if (!pose || !PROJECTION || !PF.lockdir || pose.length < 25) return pose;
+    const w = i => (pose[i].visibility ?? 1);
+    const e = (pose[11].x - pose[12].x) * Math.min(w(11), w(12)) + (pose[23].x - pose[24].x) * Math.min(w(23), w(24));
+    // 背面：玩家的左邊在畫面左邊 → 左肩(11)的 x 應該比右肩(12)小，e < 0 才正確
+    const wantNeg = !PF.flipdir;
+    const wrong = wantNeg ? e > .02 : e < -.02, right = wantNeg ? e < -.02 : e > .02;
+    const currentlyWrong = DIRLOCK.swap ? right : wrong;   // 目前（含已套用的換邊）仍然錯誤
+    if (currentlyWrong) { if (++DIRLOCK.votes >= 3) { DIRLOCK.swap = !DIRLOCK.swap; DIRLOCK.votes = 0; } } else DIRLOCK.votes = 0;
+    if (!DIRLOCK.swap) return pose;
+    const out = pose.slice();
+    for (const [a, b] of DIR_PAIRS) { out[a] = pose[b]; out[b] = pose[a]; }
+    return out;
+  }
+  // 偵測短暫丟失（光線閃一下、人被擋住）時，沿用最後一張骨架最多 0.45 秒，避免遊戲瞬間跳出「請回到鏡頭範圍」
+  const HOLD = { pose: null, t: 0 };
+  function projHoldPose(pose, now) {
+    if (!PROJECTION) return pose;
+    if (pose) { HOLD.pose = pose; HOLD.t = now; return pose; }
+    return HOLD.pose && now - HOLD.t < 450 ? HOLD.pose : pose;
+  }
   // 骨架防抖：One Euro 濾波。靜止時截止頻率低（很穩），移動越快截止頻率越高（不拖尾）。
   const SMO = { f: [], t: 0, seen: 0 };
   function projSmoothPose(pose, now) {
@@ -3258,14 +3286,14 @@ body{touch-action:manipulation}
       );
       const options = {
         baseOptions: {
-          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task".replace("lite", (PROJECTION && PF.fullmodel) ? "full" : "lite"),
           delegate: "GPU"
         },
         runningMode: "VIDEO",
         numPoses: (PROJECTION && PF.roi) ? 3 : 1,
-        minPoseDetectionConfidence: 0.5,
-        minPosePresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
+        minPoseDetectionConfidence: PROJECTION ? 0.35 : 0.5,
+        minPosePresenceConfidence: PROJECTION ? 0.35 : 0.5,
+        minTrackingConfidence: PROJECTION ? 0.35 : 0.5,
         outputSegmentationMasks: BODY_OUTLINE.mode === "mask"   // 只有 mask 模式才需要分割遮罩
       };
       let task;
@@ -3300,7 +3328,7 @@ body{touch-action:manipulation}
             }
             const result = poseLandmarker.detectForVideo(frame, performance.now());
             const picked = projPickPose(result.landmarks);
-            const pose = (PROJECTION && PF.smooth) ? projSmoothPose(picked.pose, performance.now()) : picked.pose;
+            const pose = projHoldPose((PROJECTION && PF.smooth) ? projSmoothPose(projLockDir(picked.pose), performance.now()) : projLockDir(picked.pose), performance.now());
             const bodyMask = result.segmentationMasks && result.segmentationMasks[picked.index];
             const previewContext = canvas.getContext("2d");
             previewContext.clearRect(0, 0, canvas.width, canvas.height);
@@ -4627,7 +4655,8 @@ body{touch-action:manipulation}
     let best = null, bd = Infinity;
     list.forEach((lm, index) => {
       const c = projBodyCenter(lm); if (!c) return;
-      if (c.x < roi.x || c.x > roi.x + roi.w || c.y < roi.y || c.y > roi.y + roi.h) return;
+      const tol = PPICK.c && now - PPICK.t < 600 ? .06 : 0;   // 已經在追的人稍微走出框一點不要立刻丟掉
+      if (c.x < roi.x - tol || c.x > roi.x + roi.w + tol || c.y < roi.y - tol || c.y > roi.y + roi.h + tol) return;
       const d = Math.hypot(c.x - ref.x, c.y - ref.y); if (d < bd) { bd = d; best = { pose: lm, index, c }; }
     });
     if (!best) { PPICK.c = null; return { pose: undefined, index: 0 }; }
